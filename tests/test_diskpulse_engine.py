@@ -5,7 +5,10 @@ import unittest
 
 from scanner.diskpulse_engine import (
     classify_category,
+    empty_trash_bin,
     is_protected_path,
+    move_paths_to_trash,
+    restore_from_trash,
     run_root_scan_pipeline,
 )
 
@@ -14,15 +17,18 @@ class DiskPulsePythonEngineTests(unittest.TestCase):
     def test_protected_sip_paths(self) -> None:
         self.assertTrue(is_protected_path("/System/Library/CoreServices"))
         self.assertTrue(is_protected_path("/usr/bin/python3"))
+        self.assertTrue(is_protected_path("/"))
+        self.assertTrue(is_protected_path("/Applications"))
         self.assertFalse(is_protected_path("/Users/utkarsh/Downloads/test.dmg"))
 
     def test_category_classification(self) -> None:
-        self.assertEqual(classify_category("/Users/u/Library/Caches/foo.cache", "cache"), "Caches")
-        self.assertEqual(classify_category("/Users/u/Library/Developer/Xcode/DerivedData/a.o", "o"), "Developer Files")
+        self.assertEqual(classify_category("/Users/u/Library/Caches/foo.cache", "cache"), "Caches & Logs")
+        self.assertEqual(classify_category("/Users/u/Library/Developer/Xcode/DerivedData/a.o", "o"), "Developer")
         self.assertEqual(classify_category("/Applications/Xcode.app", "app"), "Applications")
         self.assertEqual(classify_category("/Users/u/Downloads/installer.dmg", "dmg"), "Downloads")
+        self.assertEqual(classify_category("/Users/u/.Trash/old.zip", "zip"), "Bin (Trash)")
 
-    def test_sqlite_wal_scan_duplicates_hardlinks_symlinks_and_cache(self) -> None:
+    def test_sqlite_wal_scan_rollup_duplicates_hardlinks_symlinks_and_cache(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             db_path = str(root / "test_index.sqlite")
@@ -38,10 +44,12 @@ class DiskPulsePythonEngineTests(unittest.TestCase):
             hl = root / "hardlink_alpha.bin"
             os.link(f1, hl)
 
-            # Create a cache file to verify 5-field cleanup recommendations
+            # Create nested cache directory to verify recursive folder rollup & 5-field recommendations
             cache_dir = root / "Caches"
-            cache_dir.mkdir()
-            (cache_dir / "render.cache").write_bytes(b"x" * 4096)
+            nested_dir = cache_dir / "RenderTiles"
+            nested_dir.mkdir(parents=True)
+            (nested_dir / "render.cache").write_bytes(b"x" * 8192)
+            (cache_dir / "trace.log").write_bytes(b"y" * 2048)
 
             # Create a recursive symlink pointing back to root (must not loop)
             loop_link = root / "loop_to_root"
@@ -52,13 +60,25 @@ class DiskPulsePythonEngineTests(unittest.TestCase):
                 root_path=str(root),
                 db_path=db_path,
                 max_files=500,
-                max_depth=4,
+                max_depth=5,
                 workers=2,
                 use_incremental_cache=False,
             )
 
             self.assertEqual(res_cold["sqliteTelemetry"]["journalMode"].lower(), "wal")
             self.assertEqual(len(res_cold["pipelineStages"]), 8)
+
+            # Verify TRUE RECURSIVE DIRECTORY SIZE ROLLUP (never 0 B for non-empty folders!)
+            top_dirs = {d["path"]: d for d in res_cold["topDirectories"]}
+            self.assertIn(str(cache_dir), top_dirs)
+            self.assertEqual(top_dirs[str(cache_dir)]["size"], 8192 + 2048)
+            self.assertIn(str(nested_dir), top_dirs)
+            self.assertEqual(top_dirs[str(nested_dir)]["size"], 8192)
+
+            # Verify File Type / Extension Breakdown is populated
+            exts = {e["extension"]: e for e in res_cold["fileTypeBreakdown"]}
+            self.assertIn(".cache", exts)
+            self.assertEqual(exts[".cache"]["totalBytes"], 8192)
 
             # Duplicate group should detect copy_alpha.bin & copy_beta.bin,
             # while ignoring hardlink_alpha.bin via (st_dev, st_ino) dedup
@@ -67,7 +87,7 @@ class DiskPulsePythonEngineTests(unittest.TestCase):
             self.assertEqual(len(dup_groups[0]["files"]), 2)
             self.assertEqual(dup_groups[0]["reclaimableBytes"], len(payload))
 
-            # Verify 5-field cleanup recommendation generated for Caches
+            # Verify 5-field cleanup recommendation generated for Caches & Logs
             recs = res_cold["recommendations"]
             self.assertTrue(len(recs) >= 1)
             for rec in recs:
@@ -82,11 +102,48 @@ class DiskPulsePythonEngineTests(unittest.TestCase):
                 root_path=str(root),
                 db_path=db_path,
                 max_files=500,
-                max_depth=4,
+                max_depth=5,
                 workers=2,
                 use_incremental_cache=True,
             )
             self.assertGreaterEqual(res_warm["cachedHits"], 2)
+
+    def test_safe_trash_restore_sip_block_and_empty_bin(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            db_path = str(root / "trash_test.sqlite")
+            victim_file = root / "old_installer.dmg"
+            victim_file.write_bytes(b"D" * 16384)
+
+            # 1. Move user file to Trash + attempt SIP path (must be blocked)
+            trash_res = move_paths_to_trash(
+                [str(victim_file), "/System/Library/CoreServices"],
+                db_path=db_path,
+                source_action="Unit Test Cleanup",
+            )
+            self.assertEqual(len(trash_res["deleted"]), 1)
+            self.assertEqual(len(trash_res["failed"]), 1)
+            self.assertIn("Blocked", trash_res["failed"][0]["reason"])
+            self.assertEqual(trash_res["reclaimedBytes"], 16384)
+            self.assertFalse(victim_file.exists())
+            self.assertEqual(len(trash_res["trashItems"]), 1)
+            self.assertGreaterEqual(len(trash_res["auditLog"]), 1)
+
+            # 2. Restore file back to original path
+            trash_id = trash_res["deleted"][0]["trashId"]
+            rest_res = restore_from_trash(trash_id, db_path=db_path)
+            self.assertTrue(rest_res["restored"])
+            self.assertTrue(victim_file.exists())
+            self.assertEqual(victim_file.stat().st_size, 16384)
+            self.assertEqual(len(rest_res["trashItems"]), 0)
+
+            # 3. Trash again and permanently empty Bin
+            move_paths_to_trash([str(victim_file)], db_path=db_path, source_action="Second Cleanup")
+            empty_res = empty_trash_bin(db_path=db_path)
+            self.assertGreaterEqual(empty_res["freedBytes"], 16384)
+            self.assertGreaterEqual(empty_res["removedCount"], 1)
+            self.assertEqual(len(empty_res["trashItems"]), 0)
+            self.assertFalse(victim_file.exists())
 
     def test_malformed_sqlite_database_auto_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -94,7 +151,6 @@ class DiskPulsePythonEngineTests(unittest.TestCase):
             db_path = root / "corrupted.sqlite"
             (root / "sample.txt").write_text("hello diskpulse", encoding="utf-8")
 
-            # Simulate corrupted database + stale WAL/SHM files copied from another machine
             db_path.write_bytes(b"NOT A VALID SQLITE DATABASE HEADER" * 100)
             pathlib.Path(str(db_path) + "-wal").write_bytes(b"corrupt wal bytes")
             pathlib.Path(str(db_path) + "-shm").write_bytes(b"corrupt shm bytes")

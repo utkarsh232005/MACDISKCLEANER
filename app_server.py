@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-DiskPulse Pro — Pure Python 3.11 Companion Server & Native Swift 6 Project Hub
+DiskPulse Pro — Pure Python 3.11+ Companion Server & Native Swift 6 Project Hub
 Designed with macos-design-skill (https://github.com/ceorkm/macos-design-skill):
 - Independent Light & Dark mode palettes (Apple HIG colors, never inverted)
 - Authentic macOS window chrome, 10px radius, layered 0.5px shadows, traffic lights
 - Translucent vibrancy sidebar & top bar (backdrop-filter: saturate(180%) blur(20px))
-- Monoline SF-Symbol-style SVG icons, 8px spacing grid, 13px SF Pro typography
-- Slide-out right File Inspector panel with Floating Action Bar
-- Command Palette (⌘K), Keyboard Shortcuts Sheet (⌘/), Drag-and-Drop, Optimistic Toasts
-Zero React · Zero Node.js · Zero Vite · 100% Hybrid Swift 6 + Python 3.11
+- Detailed macOS System Settings-grade storage analytics (Categories, Apps, Largest Folders, File Types)
+- Real safe deletion to macOS Trash (~/.Trash), Restore, Empty Bin & SQLite Audit Log
+- Slide-out right File Inspector panel with Floating Action Bar, ⌘K Command Palette, ⌘/ Shortcuts
+Zero React · Zero Node.js · Zero Vite · 100% Hybrid Swift 6 + Python 3.11+
 """
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,7 +20,13 @@ import threading
 import zipfile
 from typing import Any, Dict, List
 
-from scanner.diskpulse_engine import run_root_scan_pipeline
+from scanner.diskpulse_engine import (
+    empty_trash_bin,
+    get_trash_and_audit_state,
+    move_paths_to_trash,
+    restore_from_trash,
+    run_root_scan_pipeline,
+)
 
 ROOT_DIR = pathlib.Path(__file__).resolve().parent
 SQLITE_DB_PATH = str(ROOT_DIR / ".diskpulse_index.sqlite")
@@ -82,15 +88,28 @@ def build_zip_bundle() -> bytes:
     return buf.getvalue()
 
 
-HTML_PAGE = """<!doctype html>
+def resolve_target_root(req_root: str) -> str:
+    if req_root == "workspace":
+        return str(ROOT_DIR)
+    if req_root == "home":
+        return os.path.expanduser("~")
+    if req_root == "/":
+        return "/"
+    candidate = os.path.normpath(os.path.expanduser(req_root))
+    if os.path.isdir(candidate):
+        return candidate
+    return "/"
+
+
+HTML_PAGE = r"""<!doctype html>
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DiskPulse Pro — Hybrid Swift 6 + Python macOS Disk Analyzer</title>
-  <meta name="description" content="Native macOS-designed Hybrid Swift 6 + Python 3.11 root-level disk analyzer with SQLite WAL batch indexing, SHA-256 duplicate detection, and safe cleanup recommendations." />
+  <meta name="description" content="Native macOS-designed Hybrid Swift 6 + Python 3.11+ root-level disk analyzer with detailed storage analytics, SHA-256 duplicate detection, and safe Trash space reclamation." />
   <meta property="og:title" content="DiskPulse Pro — Hybrid Swift 6 + Python macOS Disk Analyzer" />
-  <meta property="og:description" content="Native macOS-designed Hybrid Swift 6 + Python 3.11 root-level disk analyzer with SQLite WAL batch indexing, SHA-256 duplicate detection, and safe cleanup recommendations." />
+  <meta property="og:description" content="Native macOS-designed Hybrid Swift 6 + Python 3.11+ root-level disk analyzer with detailed storage analytics, SHA-256 duplicate detection, and safe Trash space reclamation." />
   <style>
     /* =====================================================================
        macOS Native Design System (from macos-design-skill)
@@ -105,8 +124,8 @@ HTML_PAGE = """<!doctype html>
 
       --sidebar-bg: rgba(246, 246, 246, 0.78);
       --topbar-bg: rgba(255, 255, 255, 0.82);
-      --panel-bg: rgba(255, 255, 255, 0.86);
-      --floating-bg: rgba(255, 255, 255, 0.82);
+      --panel-bg: rgba(255, 255, 255, 0.90);
+      --floating-bg: rgba(255, 255, 255, 0.86);
 
       --text-primary: #1D1D1F;
       --text-secondary: #6E6E73;
@@ -121,6 +140,7 @@ HTML_PAGE = """<!doctype html>
 
       --sys-green: #34C759;
       --sys-red: #FF3B30;
+      --sys-red-soft: rgba(255, 59, 48, 0.12);
       --sys-orange: #FF9500;
       --sys-yellow: #FFCC00;
       --sys-purple: #AF52DE;
@@ -147,8 +167,8 @@ HTML_PAGE = """<!doctype html>
 
       --sidebar-bg: rgba(30, 30, 32, 0.78);
       --topbar-bg: rgba(28, 28, 30, 0.82);
-      --panel-bg: rgba(38, 38, 41, 0.86);
-      --floating-bg: rgba(44, 44, 46, 0.82);
+      --panel-bg: rgba(38, 38, 41, 0.92);
+      --floating-bg: rgba(44, 44, 46, 0.86);
 
       --text-primary: #F5F5F7;
       --text-secondary: #98989D;
@@ -163,6 +183,7 @@ HTML_PAGE = """<!doctype html>
 
       --sys-green: #30D158;
       --sys-red: #FF453A;
+      --sys-red-soft: rgba(255, 69, 58, 0.18);
       --sys-orange: #FF9F0A;
       --sys-yellow: #FFD60A;
       --sys-purple: #BF5AF2;
@@ -220,9 +241,9 @@ HTML_PAGE = """<!doctype html>
       transition: background var(--duration-normal) var(--ease-out);
     }
 
-    /* Translucent Vibrancy Sidebar (228px) */
+    /* Translucent Vibrancy Sidebar (232px) */
     aside.sidebar {
-      width: 228px;
+      width: 232px;
       flex-shrink: 0;
       background: var(--sidebar-bg);
       backdrop-filter: saturate(180%) blur(20px);
@@ -241,7 +262,6 @@ HTML_PAGE = """<!doctype html>
       opacity: 0;
     }
 
-    /* Integrated Traffic Lights + Drag Zone (~50px) */
     .traffic-zone {
       height: 50px;
       padding: 0 14px;
@@ -350,7 +370,7 @@ HTML_PAGE = """<!doctype html>
       transition: width 350ms var(--ease-out);
     }
 
-    /* Main Content Column */
+    /* Main Column */
     .main-column {
       flex: 1;
       min-width: 0;
@@ -360,7 +380,7 @@ HTML_PAGE = """<!doctype html>
       position: relative;
     }
 
-    /* Top Bar (~50px, translucent vibrancy, sparse & uncluttered) */
+    /* Top Bar (~50px, translucent vibrancy) */
     header.topbar {
       height: 50px;
       padding: 0 18px;
@@ -401,13 +421,12 @@ HTML_PAGE = """<!doctype html>
       flex-shrink: 0;
     }
 
-    /* macOS Inline Top Bar Search Field */
     .mac-search {
       display: flex;
       align-items: center;
       gap: 6px;
       height: 28px;
-      width: 224px;
+      width: 210px;
       padding: 0 9px;
       border-radius: 6px;
       background: var(--bg-secondary);
@@ -415,7 +434,7 @@ HTML_PAGE = """<!doctype html>
       transition: width var(--duration-normal) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
     }
     .mac-search:focus-within {
-      width: 272px;
+      width: 256px;
       box-shadow: 0 0 0 2.5px var(--accent-soft), inset 0 0 0 0.5px var(--accent);
     }
     .mac-search svg {
@@ -437,7 +456,7 @@ HTML_PAGE = """<!doctype html>
     }
     .mac-search input::placeholder { color: var(--text-tertiary); }
 
-    /* macOS Buttons & Icon Buttons (28px height, 6px radius) */
+    /* macOS Buttons */
     .btn {
       height: 28px;
       padding: 0 11px;
@@ -453,7 +472,7 @@ HTML_PAGE = """<!doctype html>
       cursor: pointer;
       white-space: nowrap;
       text-decoration: none;
-      transition: background var(--duration-fast) var(--ease-out), transform 100ms ease;
+      transition: background var(--duration-fast) var(--ease-out), transform 100ms ease, opacity var(--duration-fast);
     }
     .btn:hover { background: var(--bg-tertiary); }
     .btn:active { transform: scale(0.98); }
@@ -463,7 +482,20 @@ HTML_PAGE = """<!doctype html>
       box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 122, 255, 0.25);
     }
     .btn.primary:hover { background: var(--accent-hover); }
-    .btn:disabled { opacity: 0.55; cursor: wait; }
+    .btn.danger {
+      background: var(--sys-red);
+      color: #FFFFFF;
+      box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(255, 59, 48, 0.25);
+    }
+    .btn.danger:hover { filter: brightness(1.08); }
+    .btn.danger-soft {
+      background: var(--sys-red-soft);
+      color: var(--sys-red);
+      box-shadow: inset 0 0 0 0.5px rgba(255, 69, 58, 0.28);
+    }
+    .btn.danger-soft:hover { background: rgba(255, 69, 58, 0.24); }
+    .btn.sm { height: 24px; padding: 0 8px; font-size: 11.5px; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
 
     .icon-btn {
       width: 28px;
@@ -480,9 +512,11 @@ HTML_PAGE = """<!doctype html>
       transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
     }
     .icon-btn:hover { background: var(--surface-hover); color: var(--text-primary); }
+    .icon-btn.danger:hover { background: var(--sys-red-soft); color: var(--sys-red); }
+    .icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
     .icon-btn svg {
-      width: 16px;
-      height: 16px;
+      width: 15px;
+      height: 15px;
       stroke: currentColor;
       fill: none;
       stroke-width: 1.65;
@@ -490,7 +524,28 @@ HTML_PAGE = """<!doctype html>
       stroke-linejoin: round;
     }
 
-    /* Keyboard Shortcut <kbd> Hint (macos-design-skill) */
+    /* macOS System Settings Info (i) Button */
+    .info-circle-btn {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 1px solid var(--border-strong);
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all var(--duration-fast);
+    }
+    .info-circle-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+
     .kbd {
       display: inline-flex;
       align-items: center;
@@ -521,13 +576,13 @@ HTML_PAGE = """<!doctype html>
     main.content {
       flex: 1;
       overflow-y: auto;
-      padding: 20px 24px 28px;
+      padding: 20px 24px 32px;
       display: flex;
       flex-direction: column;
-      gap: 20px;
+      gap: 18px;
     }
 
-    /* Cards & Surface Hierarchy (Level 2 cards — subtle 0.5px shadow, 8px radius) */
+    /* Cards & Surface Hierarchy */
     .card {
       background: var(--bg-elevated);
       border-radius: 8px;
@@ -557,13 +612,13 @@ HTML_PAGE = """<!doctype html>
     }
     .caption { font-size: 11.5px; color: var(--text-secondary); margin-top: 2px; }
 
-    /* KPI 4-Column Row */
+    /* KPI Grid */
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 14px;
-      margin-top: 16px;
-      padding-top: 16px;
+      margin-top: 14px;
+      padding-top: 14px;
       border-top: 0.5px solid var(--border);
     }
     .kpi-num {
@@ -573,35 +628,73 @@ HTML_PAGE = """<!doctype html>
       margin-top: 3px;
     }
 
-    /* macOS Storage Segmented Bar */
+    /* macOS Storage Segmented Bar + Legend */
     .seg-bar {
-      height: 14px;
+      height: 16px;
       border-radius: 6px;
       background: var(--bg-secondary);
       box-shadow: inset 0 0 0 0.5px var(--border);
       padding: 2px;
       display: flex;
       gap: 2px;
-      margin-top: 14px;
+      margin-top: 12px;
       overflow: hidden;
     }
-    .seg { height: 100%; border-radius: 4px; transition: opacity var(--duration-fast); }
+    .seg { height: 100%; border-radius: 3px; transition: opacity var(--duration-fast); }
     .seg:hover { opacity: 0.84; }
+    .seg-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+      margin-top: 10px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .legend-item:hover { color: var(--text-primary); }
+    .legend-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
 
     .two-col { display: grid; grid-template-columns: 7fr 5fr; gap: 16px; }
+    .two-col-even { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 
-    /* Native macOS Tables */
+    /* Mini Bar for File Type / Folder Share */
+    .mini-track {
+      height: 5px;
+      width: 80px;
+      background: var(--bg-tertiary);
+      border-radius: 99px;
+      overflow: hidden;
+      display: inline-block;
+      vertical-align: middle;
+    }
+    .mini-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 99px;
+    }
+
+    /* Tables */
     table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 12px; }
     th {
       text-align: left;
       font-size: 11px;
       font-weight: 600;
       color: var(--text-secondary);
-      padding: 7px 10px;
+      padding: 7px 8px;
       border-bottom: 0.5px solid var(--border-strong);
     }
     td {
-      padding: 9px 10px;
+      padding: 8px 8px;
       border-bottom: 0.5px solid var(--border);
       vertical-align: middle;
     }
@@ -615,7 +708,6 @@ HTML_PAGE = """<!doctype html>
     .warn { color: var(--sys-orange); }
     .err { color: var(--sys-red); }
 
-    /* Segmented Controls & Native Inputs */
     .controls-row {
       margin-top: 14px;
       padding-top: 14px;
@@ -638,11 +730,24 @@ HTML_PAGE = """<!doctype html>
       font-family: inherit;
     }
 
+    /* Filter Chip inside Disk Analyzer */
+    .filter-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      margin-top: 10px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      font-size: 12px;
+    }
+    .filter-banner.show { display: flex; }
+
     /* Interactive Treemap */
     .treemap {
       display: flex;
       gap: 6px;
-      height: 112px;
+      height: 108px;
       margin-top: 14px;
     }
     .tm-block {
@@ -662,9 +767,9 @@ HTML_PAGE = """<!doctype html>
     }
     .tm-block:hover { background: rgba(10, 132, 255, 0.25); transform: translateY(-1px); }
 
-    /* Slide-Out Right File Inspector Panel (macOS Detail Context Pattern) */
+    /* Slide-Out Right File Inspector Panel */
     aside.inspector {
-      width: 300px;
+      width: 312px;
       flex-shrink: 0;
       background: var(--panel-bg);
       backdrop-filter: saturate(180%) blur(20px);
@@ -698,14 +803,13 @@ HTML_PAGE = """<!doctype html>
     .insp-key { color: var(--text-secondary); flex-shrink: 0; }
     .insp-val { text-align: right; word-break: break-all; }
 
-    /* Floating Action Bar inside Inspector (macos-design-skill) */
     .floating-action-bar {
       position: sticky;
       bottom: 4px;
       margin: 16px auto 0;
       display: inline-flex;
-      gap: 4px;
-      padding: 5px 8px;
+      gap: 6px;
+      padding: 6px 8px;
       background: var(--floating-bg);
       backdrop-filter: saturate(180%) blur(20px);
       -webkit-backdrop-filter: saturate(180%) blur(20px);
@@ -713,7 +817,7 @@ HTML_PAGE = """<!doctype html>
       box-shadow: var(--shadow-popover);
     }
 
-    /* Native Swift 6 + Python Codebase Explorer */
+    /* Codebase Explorer */
     .code-shell { display: grid; grid-template-columns: 270px 1fr; gap: 14px; margin-top: 14px; }
     .file-list {
       border-radius: 8px;
@@ -750,16 +854,16 @@ HTML_PAGE = """<!doctype html>
       font: 400 11.5px/1.6 "SF Mono", Menlo, Monaco, monospace;
     }
 
-    /* Command Palette (⌘K) & Keyboard Shortcuts Sheet (⌘/) */
+    /* Modals: Command Palette, Shortcuts, Confirm Deletion */
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.34);
+      background: rgba(0, 0, 0, 0.42);
       display: none;
       align-items: flex-start;
       justify-content: center;
-      padding-top: 12vh;
-      z-index: 100;
+      padding-top: 11vh;
+      z-index: 120;
     }
     .modal-backdrop.open { display: flex; }
     .palette-modal {
@@ -810,7 +914,21 @@ HTML_PAGE = """<!doctype html>
     }
     .palette-item:hover, .palette-item.selected { background: var(--accent-soft); }
 
-    /* Optimistic macOS Toast Notification */
+    .confirm-path-list {
+      max-height: 180px;
+      overflow-y: auto;
+      background: var(--bg-secondary);
+      border-radius: 6px;
+      box-shadow: inset 0 0 0 0.5px var(--border);
+      padding: 8px 10px;
+      margin: 12px 0;
+      font-size: 11.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    /* Toast */
     .toast {
       position: fixed;
       right: 28px;
@@ -834,7 +952,7 @@ HTML_PAGE = """<!doctype html>
     }
     .toast.show { opacity: 1; transform: translateY(0); }
 
-    /* Drag-and-Drop Overlay (macos-design-skill) */
+    /* Drag-and-Drop Overlay */
     .drop-overlay {
       position: absolute;
       inset: 12px;
@@ -852,7 +970,6 @@ HTML_PAGE = """<!doctype html>
     }
     .drop-overlay.active { display: flex; }
 
-    /* Views & Bottom Status Bar */
     .view { display: none; flex-direction: column; gap: 18px; }
     .view.active { display: flex; }
 
@@ -869,18 +986,17 @@ HTML_PAGE = """<!doctype html>
       flex-shrink: 0;
     }
 
-    @media (max-width: 980px) {
+    @media (max-width: 1020px) {
       body { padding: 0; }
       .macos-window { border-radius: 0; min-height: 100vh; }
       .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-      .two-col, .code-shell { grid-template-columns: 1fr; }
-      .mac-search { width: 150px; }
+      .two-col, .two-col-even, .code-shell { grid-template-columns: 1fr; }
+      .mac-search { width: 148px; }
     }
   </style>
 </head>
 <body>
   <div class="macos-window" id="macos-window">
-    <!-- Drag-and-Drop Zone -->
     <div class="drop-overlay" id="drop-overlay">
       <div class="section-title" style="color:var(--accent);">Drop Files or Folders to Inspect</div>
       <div class="caption">Calculates sizes and SHA-256 digests locally inside DiskPulse Pro</div>
@@ -895,14 +1011,14 @@ HTML_PAGE = """<!doctype html>
             <span class="tl-dot min" title="Minimize">−</span>
             <span class="tl-dot max" title="Zoom">+</span>
           </div>
-          <button type="button" class="icon-btn" id="btn-toggle-sidebar" title="Toggle Sidebar (⌘\\)">
+          <button type="button" class="icon-btn" id="btn-toggle-sidebar" title="Toggle Sidebar (⌘\)">
             <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
           </button>
         </div>
 
         <div class="sidebar-scroll">
           <div class="nav-section-label">Storage</div>
-          <button class="nav-btn active" data-view="dashboard" data-title="Dashboard">
+          <button class="nav-btn active" data-view="dashboard" data-title="Storage Overview">
             <span class="nav-btn-left">
               <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
               <span>Dashboard</span>
@@ -927,6 +1043,13 @@ HTML_PAGE = """<!doctype html>
               <span>Smart Cleanup</span>
             </span>
             <span id="nav-rec-count" class="nav-count mono">0</span>
+          </button>
+          <button class="nav-btn" data-view="trash" data-title="Trash & Reclaimed">
+            <span class="nav-btn-left">
+              <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+              <span>Trash &amp; Reclaimed</span>
+            </span>
+            <span id="nav-trash-count" class="nav-count mono">0</span>
           </button>
 
           <div class="nav-section-label">Hybrid Engine</div>
@@ -954,22 +1077,19 @@ HTML_PAGE = """<!doctype html>
         <div class="cap-track"><div id="side-bar" class="cap-fill"></div></div>
         <div style="display:flex;justify-content:space-between;color:var(--text-secondary);font-size:11px;" class="mono">
           <span id="side-free">Free: --</span>
-          <span>Swift 6 + Py</span>
+          <span id="side-pct">--%</span>
         </div>
       </div>
     </aside>
 
     <!-- Main Column -->
     <div class="main-column">
-      <!-- Sparse Translucent Top Bar (~50px) -->
       <header class="topbar">
         <div class="topbar-left">
-          <button type="button" class="icon-btn" id="btn-show-sidebar" style="display:none;" title="Show Sidebar (⌘\\)">
+          <button type="button" class="icon-btn" id="btn-show-sidebar" style="display:none;" title="Show Sidebar (⌘\)">
             <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
           </button>
-          <div>
-            <div class="topbar-title" id="crumb-title">Dashboard</div>
-          </div>
+          <div class="topbar-title" id="crumb-title">Storage Overview</div>
           <span class="topbar-subtitle mono" id="topbar-root-crumb">/</span>
         </div>
 
@@ -981,79 +1101,127 @@ HTML_PAGE = """<!doctype html>
           </div>
 
           <button type="button" class="icon-btn" id="btn-theme-toggle" title="Switch Light / Dark Appearance">
-            <svg id="theme-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
           </button>
 
           <button type="button" class="icon-btn" id="btn-shortcuts" title="Keyboard Shortcuts (⌘/)">
             <svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="6" y1="10" x2="6.01" y2="10"/><line x1="10" y1="10" x2="10.01" y2="10"/><line x1="14" y1="10" x2="14.01" y2="10"/><line x1="18" y1="10" x2="18.01" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/></svg>
           </button>
 
-          <!-- Apple Universal Share Button -> Download Swift 6 + Python Bundle -->
           <a class="icon-btn" href="/api/download-bundle" title="Export Native Swift 6 + Python Project (.zip)">
             <svg viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
           </a>
 
           <button id="btn-run-scan" class="btn primary" type="button">
-            <span>Scan Root (/)</span>
+            <span>Scan Disk</span>
             <span class="kbd">⌘⇧R</span>
           </button>
         </div>
       </header>
 
-      <!-- Main Workspace + Slide-Out Right File Inspector -->
       <div class="workspace-body">
         <main class="content">
           <!-- DASHBOARD VIEW -->
           <section id="view-dashboard" class="view active">
+            <!-- macOS System Settings-style Volume Storage Hero -->
             <div class="card">
-              <div class="meta-strip">
-                <span>APFS Root Analysis</span>
-                <span>·</span>
-                <span>Python 3.11 os.scandir() + SQLite WAL</span>
-                <span>·</span>
-                <span>Swift 6 Concurrency Module</span>
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+                <div>
+                  <div class="meta-strip">
+                    <span id="dash-vol-name" style="font-weight:600;color:var(--text-primary);">Macintosh HD</span>
+                    <span>·</span>
+                    <span id="dash-vol-meta">APFS Root Analysis</span>
+                    <span>·</span>
+                    <span id="dash-scan-meta">SQLite WAL Index</span>
+                  </div>
+                  <h1 id="dash-headline" class="headline mono">Scanning root filesystem...</h1>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <select id="top-scope-select" title="Choose scan target">
+                    <option value="/">Root Filesystem (/)</option>
+                    <option value="home">Home Folder (~)</option>
+                    <option value="workspace">App Workspace</option>
+                  </select>
+                  <button type="button" class="btn danger-soft" id="btn-quick-cleanup">Reclaim Space</button>
+                </div>
               </div>
-              <h1 id="dash-headline" class="headline mono">Indexing root filesystem...</h1>
+
               <div id="dash-seg-bar" class="seg-bar"></div>
+              <div id="dash-seg-legend" class="seg-legend"></div>
+
               <div class="kpi-grid">
                 <div>
-                  <div class="caption">Total Volume Capacity</div>
+                  <div class="caption">Total Disk Capacity</div>
                   <div id="kpi-cap" class="kpi-num mono">--</div>
-                  <div class="caption">os.statvfs root mount</div>
+                  <div class="caption">Live os.statvfs volume</div>
                 </div>
                 <div>
-                  <div class="caption">Analyzed Storage</div>
+                  <div class="caption">Used Disk Space</div>
                   <div id="kpi-used" class="kpi-num mono">--</div>
                   <div id="kpi-nodes" class="caption">-- indexed objects</div>
                 </div>
                 <div>
                   <div class="caption">Available Space</div>
                   <div id="kpi-free" class="kpi-num mono">--</div>
-                  <div class="caption">Live volume headroom</div>
+                  <div id="kpi-analyzed" class="caption">Deep-indexed: --</div>
                 </div>
                 <div>
-                  <div class="caption">Reclaimable Identified</div>
+                  <div class="caption">Reclaimable Space</div>
                   <div id="kpi-reclaim" class="kpi-num mono ok">--</div>
                   <div id="kpi-reclaim-sub" class="caption">Duplicates + Cleanup</div>
                 </div>
               </div>
             </div>
 
+            <!-- Storage Categories (with macOS (i) Drill-down) + Largest Folders -->
             <div class="two-col">
               <div class="card">
-                <h2 class="section-title">Storage Distribution by Category</h2>
-                <p class="caption">Aggregated directly inside SQLite WAL index (.diskpulse_index.sqlite)</p>
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <div>
+                    <h2 class="section-title">Storage Categories</h2>
+                    <p class="caption">Click (i) on any category to inspect &amp; delete files to reclaim space</p>
+                  </div>
+                </div>
                 <table>
-                  <thead><tr><th>Category</th><th class="text-right">Files</th><th class="text-right">Size</th></tr></thead>
+                  <thead><tr><th>Category</th><th class="text-right">Items</th><th class="text-right">Share</th><th class="text-right">Size</th><th class="text-right">Inspect</th></tr></thead>
                   <tbody id="dash-cat-body"></tbody>
                 </table>
               </div>
 
               <div class="card">
-                <h2 class="section-title">Largest Indexed Files</h2>
-                <p class="caption">Click any file row to open the slide-out Inspector panel</p>
+                <h2 class="section-title">Largest Folders (Rolled-Up Size)</h2>
+                <p class="caption">Click any folder to open in Disk Analyzer, or click Trash to reclaim space</p>
                 <table>
-                  <thead><tr><th>File</th><th>Category</th><th class="text-right">Size</th></tr></thead>
+                  <thead><tr><th>Folder</th><th class="text-right">Files</th><th class="text-right">Total Size</th><th class="text-right">Action</th></tr></thead>
+                  <tbody id="dash-dirs-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- File Type Breakdown + Installed Apps / Largest Files -->
+            <div class="two-col-even">
+              <div class="card">
+                <h2 class="section-title">File Type &amp; Extension Breakdown</h2>
+                <p class="caption">Top space-consuming file extensions across the indexed tree</p>
+                <table>
+                  <thead><tr><th>Extension</th><th class="text-right">Count</th><th>Distribution</th><th class="text-right">Total Size</th></tr></thead>
+                  <tbody id="dash-ext-body"></tbody>
+                </table>
+              </div>
+
+              <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <div>
+                    <h2 class="section-title" id="dash-right-title">Largest Individual Files</h2>
+                    <p class="caption" id="dash-right-sub">Click a file to inspect metadata, or click Trash to safely remove</p>
+                  </div>
+                  <div style="display:flex;gap:4px;">
+                    <button type="button" class="btn sm primary" id="tab-btn-files">Files</button>
+                    <button type="button" class="btn sm" id="tab-btn-apps">Apps (<span id="apps-count-lbl">0</span>)</button>
+                  </div>
+                </div>
+                <table>
+                  <thead><tr><th>Name</th><th>Category</th><th class="text-right">Size</th><th class="text-right">Action</th></tr></thead>
                   <tbody id="dash-large-body"></tbody>
                 </table>
               </div>
@@ -1065,17 +1233,34 @@ HTML_PAGE = """<!doctype html>
             <div class="card">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
                 <div>
-                  <h1 class="section-title">Hierarchical Disk Analyzer & Treemap</h1>
+                  <h1 class="section-title">Hierarchical Disk Analyzer &amp; Treemap</h1>
                   <div id="an-path" class="caption mono">/</div>
                 </div>
-                <div style="display:flex;gap:8px;align-items:center;">
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <button id="btn-trash-selected" class="btn danger" type="button" disabled>Move Selected to Trash</button>
                   <button id="btn-up-dir" class="btn" type="button">Up Directory</button>
                   <input id="an-search" class="mac-input" type="text" placeholder="Filter directory..." />
                 </div>
               </div>
+
+              <div id="an-filter-banner" class="filter-banner">
+                <span id="an-filter-text">Filtering by category</span>
+                <button type="button" class="btn sm" id="btn-clear-cat-filter">Clear Filter</button>
+              </div>
+
               <div id="treemap-box" class="treemap"></div>
+
               <table>
-                <thead><tr><th>Name</th><th>Category</th><th>Permissions</th><th class="text-right">Size</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th style="width:28px;"><input type="checkbox" id="an-select-all" title="Select all non-protected items" /></th>
+                    <th>Name</th>
+                    <th>Category</th>
+                    <th>Permissions</th>
+                    <th class="text-right">Size</th>
+                    <th class="text-right">Action</th>
+                  </tr>
+                </thead>
                 <tbody id="an-body"></tbody>
               </table>
             </div>
@@ -1084,8 +1269,13 @@ HTML_PAGE = """<!doctype html>
           <!-- DUPLICATE FINDER VIEW -->
           <section id="view-duplicates" class="view">
             <div class="card">
-              <h1 class="section-title">SHA-256 Duplicate File Detection</h1>
-              <p class="caption">Two-stage SQLite size grouping + cryptographic SHA-256 verification. Click any file to inspect.</p>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+                <div>
+                  <h1 class="section-title">SHA-256 Duplicate File Detection</h1>
+                  <p class="caption">Two-stage SQLite size grouping + cryptographic SHA-256 verification. Keeps the newest copy and safely moves redundant copies to Trash.</p>
+                </div>
+                <button id="btn-trash-all-dups" class="btn danger" type="button" disabled>Trash All Extra Copies</button>
+              </div>
               <div id="dup-container" style="margin-top:14px;display:flex;flex-direction:column;gap:12px;"></div>
             </div>
           </section>
@@ -1093,9 +1283,57 @@ HTML_PAGE = """<!doctype html>
           <!-- SMART CLEANUP VIEW -->
           <section id="view-cleanup" class="view">
             <div class="card">
-              <h1 class="section-title">Intelligent Storage Cleanup Recommendations</h1>
-              <p class="caption">Each recommendation provides all 5 explanations before moving anything safely to Trash.</p>
+              <h1 class="section-title">Intelligent Storage Cleanup &amp; Space Reclamation</h1>
+              <p class="caption">Every cleanup recommendation explains contents, safety, impact, regeneration, and exact reclaimable size before asking for confirmation.</p>
               <div id="rec-container" style="margin-top:14px;display:flex;flex-direction:column;gap:12px;"></div>
+            </div>
+          </section>
+
+          <!-- TRASH & RECLAIMED VIEW -->
+          <section id="view-trash" class="view">
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+                <div>
+                  <h1 class="section-title">macOS Trash Staging &amp; Space Reclaimed</h1>
+                  <p class="caption">Items moved to Trash by DiskPulse Pro can be restored anytime, or permanently emptied to free APFS blocks immediately.</p>
+                </div>
+                <button id="btn-empty-bin" class="btn danger" type="button">Empty Bin Permanently</button>
+              </div>
+
+              <div class="kpi-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
+                <div>
+                  <div class="caption">Items Currently in Trash</div>
+                  <div id="trash-kpi-count" class="kpi-num mono">0</div>
+                </div>
+                <div>
+                  <div class="caption">Space Staged in Trash</div>
+                  <div id="trash-kpi-size" class="kpi-num mono warn">0 B</div>
+                </div>
+                <div>
+                  <div class="caption">Total Reclaimed (Audit Log)</div>
+                  <div id="trash-kpi-reclaimed" class="kpi-num mono ok">0 B</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="two-col-even">
+              <div class="card">
+                <h2 class="section-title">Items Staged in Trash</h2>
+                <p class="caption">Click Restore to move a file or folder back to its exact original path</p>
+                <table>
+                  <thead><tr><th>Item</th><th>Source</th><th class="text-right">Size</th><th class="text-right">Restore</th></tr></thead>
+                  <tbody id="trash-items-body"></tbody>
+                </table>
+              </div>
+
+              <div class="card">
+                <h2 class="section-title">Persistent Cleanup Audit Log</h2>
+                <p class="caption">Recorded inside SQLite WAL (.diskpulse_index.sqlite)</p>
+                <table>
+                  <thead><tr><th>Time</th><th>Action</th><th class="text-right">Items</th><th class="text-right">Bytes</th></tr></thead>
+                  <tbody id="audit-log-body"></tbody>
+                </table>
+              </div>
             </div>
           </section>
 
@@ -1103,25 +1341,26 @@ HTML_PAGE = """<!doctype html>
           <section id="view-root-engine" class="view">
             <div class="card">
               <div class="meta-strip">
-                <span>Hybrid Swift 6 + Python 3.11</span>
+                <span>Hybrid Swift 6 + Python 3.11+</span>
                 <span>·</span>
                 <span>SQLite WAL Persistent Index</span>
                 <span>·</span>
                 <span>Inode Deduplication (st_dev, st_ino)</span>
               </div>
               <h1 class="headline">Root-Level Disk Analysis Engine</h1>
-              <p class="caption">Dedicated Python 3.11 os.scandir() + SQLite WAL indexer paired with native Swift 6 Concurrency FileManager traversal.</p>
+              <p class="caption">Dedicated Python os.scandir() + recursive folder rollup + SQLite WAL indexer paired with native Swift 6 Concurrency traversal.</p>
               <div class="controls-row">
                 <label>Root Target
                   <select id="opt-root">
                     <option value="/">/ (Root Filesystem)</option>
-                    <option value="workspace">/app/applet (Project Volume)</option>
+                    <option value="home">~ (Home Folder)</option>
+                    <option value="workspace">App Workspace</option>
                   </select>
                 </label>
                 <label>Workers
                   <select id="opt-workers">
                     <option value="2">2 Workers</option>
-                    <option value="4" selected>4 Workers</option>
+                    <option value="6" selected>6 Workers</option>
                     <option value="8">8 Workers</option>
                   </select>
                 </label>
@@ -1164,7 +1403,7 @@ HTML_PAGE = """<!doctype html>
               <h2 class="section-title">Root-Level Location Status Probe (3-State Classification)</h2>
               <p class="caption">Distinguishes Successfully Scanned, Partially Scanned, and Inaccessible directories</p>
               <table>
-                <thead><tr><th>Root Directory</th><th>Scan State</th><th>Permission & Mount Detail</th></tr></thead>
+                <thead><tr><th>Root Directory</th><th>Scan State</th><th>Permission &amp; Mount Detail</th></tr></thead>
                 <tbody id="probe-body"></tbody>
               </table>
             </div>
@@ -1175,8 +1414,8 @@ HTML_PAGE = """<!doctype html>
             <div class="card">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
                 <div>
-                  <h1 class="section-title">Native Swift 6 + Python 3.11 Codebase</h1>
-                  <p class="caption">Build on macOS 14+ with <span class="mono">cd macos-swift && swift run</span> or open <span class="mono">Package.swift</span> in Xcode 16</p>
+                  <h1 class="section-title">Native Swift 6 + Python 3.11+ Codebase</h1>
+                  <p class="caption">Build on macOS 14+ with <span class="mono">cd macos-swift &amp;&amp; swift run</span> or open <span class="mono">Package.swift</span> in Xcode 16</p>
                 </div>
                 <a class="btn primary" href="/api/download-bundle">Download macOS Project (.zip)</a>
               </div>
@@ -1188,7 +1427,7 @@ HTML_PAGE = """<!doctype html>
           </section>
         </main>
 
-        <!-- Slide-Out Right File Inspector Panel (keeps context!) -->
+        <!-- Slide-Out Right File Inspector Panel -->
         <aside class="inspector hidden" id="inspector-panel" aria-label="File Inspector">
           <div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
@@ -1202,19 +1441,40 @@ HTML_PAGE = """<!doctype html>
             <div id="inspector-rows"></div>
           </div>
 
-          <!-- Floating Action Bar -->
           <div class="floating-action-bar">
-            <button type="button" class="btn" id="insp-copy-path" title="Copy Full Path">Copy Path</button>
-            <button type="button" class="btn" id="insp-open-parent" title="Open Parent Folder in Analyzer">Reveal Folder</button>
+            <button type="button" class="btn sm" id="insp-copy-path">Copy Path</button>
+            <button type="button" class="btn sm" id="insp-open-parent">Reveal</button>
+            <button type="button" class="btn sm danger" id="insp-trash-btn">Move to Trash</button>
           </div>
         </aside>
       </div>
 
-      <!-- Subtle macOS Bottom Status Bar -->
       <footer class="bottom-bar mono">
-        <span id="status-text">Initializing Python 3.11 + SQLite WAL Root Scanner...</span>
-        <span>⌘K Command Palette · ⌘/ Shortcuts · Drop folders to inspect</span>
+        <span id="status-text">Initializing Python os.scandir() + SQLite WAL Root Scanner...</span>
+        <span>⌘K Command Palette · ⌘/ Shortcuts · Safe macOS Trash Reclamation</span>
       </footer>
+    </div>
+  </div>
+
+  <!-- Explicit Delete / Empty Bin Confirmation Modal -->
+  <div class="modal-backdrop" id="confirm-backdrop">
+    <div class="palette-modal" role="dialog" aria-label="Confirm Space Reclamation" style="width:520px;padding:18px 20px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2 id="confirm-title" class="section-title">Confirm Move to Trash</h2>
+        <button type="button" class="icon-btn" id="btn-close-confirm" title="Cancel (Esc)">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <p id="confirm-desc" class="caption" style="margin-top:6px;line-height:17px;"></p>
+      <div id="confirm-size-row" style="margin-top:10px;padding:9px 12px;border-radius:6px;background:var(--bg-secondary);display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:12px;color:var(--text-secondary);">Estimated Space to Reclaim</span>
+        <strong id="confirm-reclaim-size" class="mono ok" style="font-size:14px;">0 B</strong>
+      </div>
+      <div id="confirm-paths" class="confirm-path-list mono"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button type="button" class="btn" id="btn-confirm-cancel">Cancel</button>
+        <button type="button" class="btn danger" id="btn-confirm-exec">Move to Trash</button>
+      </div>
     </div>
   </div>
 
@@ -1240,10 +1500,10 @@ HTML_PAGE = """<!doctype html>
         </button>
       </div>
       <div class="insp-row"><span>Open Command Palette</span><span class="kbd">⌘K</span></div>
-      <div class="insp-row"><span>Run Python + SQLite Root Scan (/)</span><span class="kbd">⌘⇧R</span></div>
+      <div class="insp-row"><span>Run Python + SQLite Root Scan</span><span class="kbd">⌘⇧R</span></div>
       <div class="insp-row"><span>Run Cold vs Incremental Benchmark</span><span class="kbd">⌘B</span></div>
-      <div class="insp-row"><span>Toggle Sidebar</span><span class="kbd">⌘\\</span></div>
-      <div class="insp-row"><span>Switch Views (Dashboard → Code)</span><span class="kbd">⌘1 – ⌘6</span></div>
+      <div class="insp-row"><span>Toggle Sidebar</span><span class="kbd">⌘\</span></div>
+      <div class="insp-row"><span>Switch Views (Dashboard → Code)</span><span class="kbd">⌘1 – ⌘7</span></div>
       <div class="insp-row" style="border-bottom:none;"><span>Dismiss Panel or Modal</span><span class="kbd">Esc</span></div>
     </div>
   </div>
@@ -1256,23 +1516,26 @@ HTML_PAGE = """<!doctype html>
 
   <script>
     const CAT_COLORS = {
-      'Developer Files': 'var(--accent)',
-      'System Data': '#8E8E93',
-      'Caches': 'var(--sys-orange)',
-      'Applications': 'var(--sys-purple)',
-      'Videos': 'var(--sys-pink)',
+      'Documents': 'var(--sys-red)',
+      'Applications': 'var(--sys-orange)',
+      'Developer': 'var(--sys-yellow)',
+      'Mail & Messages': 'var(--sys-green)',
+      'Caches & Logs': 'var(--sys-purple)',
+      'Downloads': 'var(--accent)',
       'Photos': 'var(--sys-teal)',
-      'Downloads': 'var(--sys-yellow)',
-      'Documents': 'var(--sys-green)',
-      'Audio': '#5856D6',
+      'Videos': 'var(--sys-pink)',
+      'Music & Audio': '#5856D6',
+      'Bin (Trash)': '#AEAEB2',
+      'System Data': '#8E8E93',
       'Other': '#636366'
     };
 
     const NAV_ORDER = [
-      ['dashboard', 'Dashboard'],
+      ['dashboard', 'Storage Overview'],
       ['analyzer', 'Disk Analyzer'],
       ['duplicates', 'Duplicate Finder'],
       ['cleanup', 'Smart Cleanup'],
+      ['trash', 'Trash & Reclaimed'],
       ['root-engine', 'Root Engine'],
       ['codebase', 'Swift 6 + Python Code']
     ];
@@ -1280,10 +1543,13 @@ HTML_PAGE = """<!doctype html>
     let scanData = null;
     let sourceFiles = [];
     let currentDir = '/';
+    let activeCategoryFilter = null;
+    let selectedPaths = new Set();
     let inspectedFile = null;
+    let rightCardTab = 'files';
+    let pendingConfirmAction = null;
     let toastTimer = null;
 
-    // Respect prefers-color-scheme on initial load
     if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
       document.documentElement.setAttribute('data-theme', 'light');
     }
@@ -1305,12 +1571,13 @@ HTML_PAGE = """<!doctype html>
       document.getElementById('toast-msg').textContent = msg;
       el.classList.add('show');
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
     }
 
     function switchView(viewId, label) {
       document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-      document.getElementById('view-' + viewId).classList.add('active');
+      const target = document.getElementById('view-' + viewId);
+      if (target) target.classList.add('active');
       document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === viewId));
       document.getElementById('crumb-title').textContent = label || viewId;
     }
@@ -1319,26 +1586,122 @@ HTML_PAGE = """<!doctype html>
       btn.addEventListener('click', () => switchView(btn.dataset.view, btn.dataset.title));
     });
 
+    // Confirmation Modal for Safe Deletion / Permanent Empty Bin
+    const confirmBackdrop = document.getElementById('confirm-backdrop');
+    function openConfirmModal(opts) {
+      pendingConfirmAction = opts;
+      document.getElementById('confirm-title').textContent = opts.title;
+      document.getElementById('confirm-desc').textContent = opts.description;
+      document.getElementById('confirm-reclaim-size').textContent = fmtBytes(opts.reclaimableBytes || 0);
+      document.getElementById('btn-confirm-exec').textContent = opts.confirmLabel || 'Move to Trash';
+      const listEl = document.getElementById('confirm-paths');
+      const paths = opts.paths || [];
+      if (paths.length === 0) {
+        listEl.innerHTML = '<div style="color:var(--text-secondary);">All staged files inside macOS Trash / Bin</div>';
+      } else {
+        const preview = paths.slice(0, 30);
+        listEl.innerHTML = preview.map(p => '<div style="word-break:break-all;">' + esc(p) + '</div>').join('') +
+          (paths.length > 30 ? '<div style="color:var(--text-secondary);">... and ' + (paths.length - 30) + ' more paths</div>' : '');
+      }
+      confirmBackdrop.classList.add('open');
+    }
+
+    function closeConfirmModal() {
+      pendingConfirmAction = null;
+      confirmBackdrop.classList.remove('open');
+    }
+
+    document.getElementById('btn-close-confirm').addEventListener('click', closeConfirmModal);
+    document.getElementById('btn-confirm-cancel').addEventListener('click', closeConfirmModal);
+    confirmBackdrop.addEventListener('click', e => { if (e.target === confirmBackdrop) closeConfirmModal(); });
+
+    document.getElementById('btn-confirm-exec').addEventListener('click', async () => {
+      if (!pendingConfirmAction) return;
+      const action = pendingConfirmAction;
+      const execBtn = document.getElementById('btn-confirm-exec');
+      execBtn.disabled = true;
+      execBtn.textContent = 'Processing...';
+      try {
+        if (action.mode === 'empty-bin') {
+          const res = await fetch('/api/trash/empty', { method: 'POST' });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Failed to empty Bin');
+          showToast('Emptied Bin permanently: reclaimed ' + fmtBytes(data.freedBytes));
+        } else {
+          const res = await fetch('/api/trash', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ paths: action.paths, sourceAction: action.sourceAction || 'User Cleanup' })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Delete request failed');
+          const count = (data.deleted || []).length;
+          const failCount = (data.failed || []).length;
+          if (count > 0) {
+            showToast('Moved ' + count + ' item(s) to Trash (' + fmtBytes(data.reclaimedBytes) + ' reclaimed)');
+          } else if (failCount > 0) {
+            showToast('Blocked: ' + (data.failed[0].reason || 'Permission denied'));
+          }
+        }
+        selectedPaths.clear();
+        closeConfirmModal();
+        closeInspector();
+        await runScan(true);
+      } catch (err) {
+        showToast('Error: ' + err.message);
+      } finally {
+        execBtn.disabled = false;
+      }
+    });
+
+    function requestTrashPaths(paths, totalSize, sourceAction, titleText) {
+      const cleanPaths = (paths || []).filter(Boolean);
+      if (cleanPaths.length === 0) return;
+      openConfirmModal({
+        mode: 'trash',
+        title: titleText || ('Move ' + cleanPaths.length + ' Item(s) to Trash?'),
+        description: 'Reversible safe cleanup: items are moved to macOS Trash (~/.Trash) and removed from the active index. SIP-protected system paths are strictly blocked. You can restore anytime from Trash & Reclaimed.',
+        paths: cleanPaths,
+        reclaimableBytes: totalSize,
+        sourceAction: sourceAction || 'User Cleanup',
+        confirmLabel: 'Move to Trash'
+      });
+    }
+
+    function requestEmptyBin(estBytes) {
+      openConfirmModal({
+        mode: 'empty-bin',
+        title: 'Permanently Empty Bin (Trash)?',
+        description: 'Permanent action: deletes all files currently inside Trash staging (~/.Trash on macOS) and immediately reclaims physical APFS storage blocks. This cannot be undone.',
+        paths: [],
+        reclaimableBytes: estBytes || 0,
+        confirmLabel: 'Empty Bin Permanently'
+      });
+    }
+
     // Slide-Out Right File Inspector
     function openInspector(file) {
       if (!file) return;
       inspectedFile = file;
-      const panel = document.getElementById('inspector-panel');
-      panel.classList.remove('hidden');
+      document.getElementById('inspector-panel').classList.remove('hidden');
       document.getElementById('inspector-name').textContent = file.name;
-      document.getElementById('inspector-sub').textContent = file.category + ' · ' + fmtBytes(file.size);
+      document.getElementById('inspector-sub').textContent = (file.category || 'File') + ' · ' + fmtBytes(file.size);
       const rows = [
         ['Full Path', file.path],
-        ['Parent', file.parentPath],
-        ['Permissions', file.permissions],
-        ['Owner', file.owner],
+        ['Parent', file.parentPath || '/'],
+        ['Type', file.isDirectory ? 'Directory (Rolled-Up)' : (file.extension ? '.' + file.extension : 'File')],
+        ['Permissions', file.permissions || '--'],
+        ['Owner', file.owner || '--'],
         ['Modified', (file.modifiedAt || '').slice(0, 19).replace('T', ' ')],
-        ['Protection', file.isProtected ? 'SIP / Protected' : 'User Eligible'],
+        ['Protection', file.isProtected ? 'SIP / System Protected' : 'User Eligible for Trash'],
         ['SHA-256', file.sha256 ? file.sha256.slice(0, 20) + '…' : 'Not hashed']
       ];
       document.getElementById('inspector-rows').innerHTML = rows.map(([k, v]) =>
         '<div class="insp-row"><span class="insp-key">' + esc(k) + '</span><span class="insp-val mono">' + esc(v) + '</span></div>'
       ).join('');
+      const trashBtn = document.getElementById('insp-trash-btn');
+      trashBtn.disabled = Boolean(file.isProtected);
+      trashBtn.title = file.isProtected ? 'Protected macOS system path cannot be deleted' : 'Move safely to Trash';
     }
 
     function closeInspector() {
@@ -1354,13 +1717,17 @@ HTML_PAGE = """<!doctype html>
     });
     document.getElementById('insp-open-parent').addEventListener('click', () => {
       if (!inspectedFile) return;
-      currentDir = inspectedFile.parentPath || '/';
+      activeCategoryFilter = null;
+      currentDir = inspectedFile.isDirectory ? inspectedFile.path : (inspectedFile.parentPath || '/');
       switchView('analyzer', 'Disk Analyzer');
       renderAnalyzer();
-      showToast('Opened ' + currentDir);
+    });
+    document.getElementById('insp-trash-btn').addEventListener('click', () => {
+      if (!inspectedFile || inspectedFile.isProtected) return;
+      requestTrashPaths([inspectedFile.path], inspectedFile.size, 'File Inspector', 'Move "' + inspectedFile.name + '" to Trash?');
     });
 
-    // Sidebar Toggle (⌘\\)
+    // Sidebar Toggle & Theme Switch
     function toggleSidebar() {
       const sb = document.getElementById('sidebar');
       const showBtn = document.getElementById('btn-show-sidebar');
@@ -1370,7 +1737,6 @@ HTML_PAGE = """<!doctype html>
     document.getElementById('btn-toggle-sidebar').addEventListener('click', toggleSidebar);
     document.getElementById('btn-show-sidebar').addEventListener('click', toggleSidebar);
 
-    // Light / Dark Mode Independent Switch
     document.getElementById('btn-theme-toggle').addEventListener('click', () => {
       const cur = document.documentElement.getAttribute('data-theme') || 'dark';
       const next = cur === 'dark' ? 'light' : 'dark';
@@ -1378,51 +1744,212 @@ HTML_PAGE = """<!doctype html>
       showToast('Switched to ' + (next === 'dark' ? 'Dark' : 'Light') + ' Appearance');
     });
 
-    // Render Data
+    // Dashboard Right Card Tab (Files vs Apps)
+    document.getElementById('tab-btn-files').addEventListener('click', () => {
+      rightCardTab = 'files';
+      renderDashboardRightCard();
+    });
+    document.getElementById('tab-btn-apps').addEventListener('click', () => {
+      rightCardTab = 'apps';
+      renderDashboardRightCard();
+    });
+
+    function renderDashboardRightCard() {
+      if (!scanData) return;
+      const btnF = document.getElementById('tab-btn-files');
+      const btnA = document.getElementById('tab-btn-apps');
+      btnF.classList.toggle('primary', rightCardTab === 'files');
+      btnA.classList.toggle('primary', rightCardTab === 'apps');
+      const apps = scanData.applications || [];
+      document.getElementById('apps-count-lbl').textContent = apps.length;
+      const body = document.getElementById('dash-large-body');
+
+      if (rightCardTab === 'apps') {
+        document.getElementById('dash-right-title').textContent = 'Installed Applications (.app)';
+        document.getElementById('dash-right-sub').textContent = 'Measured recursively across /Applications & ~/Applications';
+        if (apps.length === 0) {
+          body.innerHTML = '<tr><td colspan="4" class="caption">No macOS .app bundles detected in current scan target. Switch to Files tab or scan / on macOS.</td></tr>';
+          return;
+        }
+        const topApps = apps.slice(0, 10);
+        body.innerHTML = topApps.map((a, idx) =>
+          '<tr class="clickable" data-app-idx="' + idx + '">' +
+            '<td class="mono" style="max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">' + esc(a.name) + '</td>' +
+            '<td>Applications</td>' +
+            '<td class="text-right mono">' + fmtBytes(a.size) + '</td>' +
+            '<td class="text-right"><button type="button" class="icon-btn danger" data-trash-app="' + idx + '" title="Move Application to Trash">' +
+              '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button></td>' +
+          '</tr>'
+        ).join('');
+        body.querySelectorAll('[data-trash-app]').forEach(btn => {
+          btn.addEventListener('click', e => {
+            e.stopPropagation();
+            const a = topApps[Number(btn.dataset.trashApp)];
+            requestTrashPaths([a.path], a.size, 'Applications Cleanup', 'Move "' + a.name + '" to Trash?');
+          });
+        });
+        body.querySelectorAll('tr[data-app-idx]').forEach(tr => {
+          tr.addEventListener('click', () => {
+            const a = topApps[Number(tr.dataset.appIdx)];
+            openInspector({
+              name: a.name, path: a.path, parentPath: '/Applications', size: a.size,
+              category: 'Applications', isDirectory: false, extension: 'app',
+              permissions: 'drwxr-xr-x', owner: 'macOS', modifiedAt: a.modifiedAt, isProtected: false
+            });
+          });
+        });
+      } else {
+        document.getElementById('dash-right-title').textContent = 'Largest Individual Files';
+        document.getElementById('dash-right-sub').textContent = 'Click a row to inspect, or click Trash to safely remove';
+        const largest = (scanData.files || []).filter(f => !f.isDirectory).slice(0, 10);
+        if (largest.length === 0) {
+          body.innerHTML = '<tr><td colspan="4" class="caption">No indexed files found yet.</td></tr>';
+          return;
+        }
+        body.innerHTML = largest.map((f, idx) =>
+          '<tr class="clickable" data-large-idx="' + idx + '">' +
+            '<td class="mono" style="max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + esc(f.path) + '">' + esc(f.name) + '</td>' +
+            '<td>' + esc(f.category) + '</td>' +
+            '<td class="text-right mono">' + fmtBytes(f.size) + '</td>' +
+            '<td class="text-right"><button type="button" class="icon-btn danger" data-trash-lg="' + idx + '" ' + (f.isProtected ? 'disabled title="SIP Protected"' : 'title="Move to Trash"') + '>' +
+              '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button></td>' +
+          '</tr>'
+        ).join('');
+        body.querySelectorAll('[data-trash-lg]').forEach(btn => {
+          btn.addEventListener('click', e => {
+            e.stopPropagation();
+            const f = largest[Number(btn.dataset.trashLg)];
+            requestTrashPaths([f.path], f.size, 'Largest Files Cleanup', 'Move "' + f.name + '" to Trash?');
+          });
+        });
+        body.querySelectorAll('tr[data-large-idx]').forEach(tr => {
+          tr.addEventListener('click', () => openInspector(largest[Number(tr.dataset.largeIdx)]));
+        });
+      }
+    }
+
+    // Master Render
     function renderAll() {
       if (!scanData) return;
       const d = scanData;
       const cap = d.discovery?.totalCapacityBytes || 1;
+      const used = Math.max(d.discovery?.usedBytes || 0, d.analyzedBytes || 0);
       const avail = d.discovery?.availableBytes || 0;
+      const pctUsed = Math.min(100, Math.round((used / cap) * 100));
       const dupReclaim = (d.duplicateGroups || []).reduce((s, g) => s + (g.reclaimableBytes || 0), 0);
       const recReclaim = (d.recommendations || []).reduce((s, r) => s + (r.reclaimableBytes || 0), 0);
 
+      const primaryVol = (d.discovery?.volumes || [])[0];
+      document.getElementById('dash-vol-name').textContent = primaryVol ? primaryVol.name : 'Macintosh HD';
+      document.getElementById('dash-vol-meta').textContent = primaryVol ? primaryVol.filesystemType : 'APFS';
+      document.getElementById('dash-scan-meta').textContent = 'Indexed in ' + d.durationMs + ' ms';
       document.getElementById('topbar-root-crumb').textContent = d.rootPath;
-      document.getElementById('dash-headline').textContent = fmtBytes(d.analyzedBytes) + ' analyzed of ' + fmtBytes(cap);
-      document.getElementById('kpi-cap').textContent = fmtBytes(cap);
-      document.getElementById('kpi-used').textContent = fmtBytes(d.analyzedBytes);
-      document.getElementById('kpi-nodes').textContent = d.indexedFilesCount + ' files · ' + d.indexedDirsCount + ' dirs';
-      document.getElementById('kpi-free').textContent = fmtBytes(avail);
-      document.getElementById('kpi-reclaim').textContent = fmtBytes(dupReclaim + recReclaim);
-      document.getElementById('kpi-reclaim-sub').textContent = (d.duplicateGroups || []).length + ' dup clusters · ' + (d.recommendations || []).length + ' rules';
 
-      document.getElementById('side-used').textContent = fmtBytes(d.analyzedBytes);
+      document.getElementById('dash-headline').textContent = fmtBytes(used) + ' of ' + fmtBytes(cap) + ' used';
+      document.getElementById('kpi-cap').textContent = fmtBytes(cap);
+      document.getElementById('kpi-used').textContent = fmtBytes(used);
+      document.getElementById('kpi-nodes').textContent = d.indexedFilesCount.toLocaleString() + ' files · ' + d.indexedDirsCount.toLocaleString() + ' folders';
+      document.getElementById('kpi-free').textContent = fmtBytes(avail);
+      document.getElementById('kpi-analyzed').textContent = 'Deep-indexed: ' + fmtBytes(d.analyzedBytes);
+      document.getElementById('kpi-reclaim').textContent = fmtBytes(dupReclaim + recReclaim);
+      document.getElementById('kpi-reclaim-sub').textContent = (d.duplicateGroups || []).length + ' dup clusters · ' + (d.recommendations || []).length + ' cleanup rules';
+
+      document.getElementById('side-used').textContent = fmtBytes(used);
       document.getElementById('side-free').textContent = 'Free: ' + fmtBytes(avail);
-      document.getElementById('side-bar').style.width = Math.min(100, Math.max(4, (d.analyzedBytes / cap) * 100)) + '%';
+      document.getElementById('side-pct').textContent = pctUsed + '% used';
+      document.getElementById('side-bar').style.width = Math.max(4, pctUsed) + '%';
       document.getElementById('nav-dup-count').textContent = (d.duplicateGroups || []).length;
       document.getElementById('nav-rec-count').textContent = (d.recommendations || []).length;
+      document.getElementById('nav-trash-count').textContent = (d.trashItems || []).length;
 
-      const cats = d.sqliteCategorySummary || [];
-      const totalCatBytes = Math.max(1, cats.reduce((s, c) => s + c.totalBytes, 0));
+      // Segmented macOS Storage Bar + Legend
+      const cats = (d.sqliteCategorySummary || []).filter(c => c.totalBytes > 0);
+      const barDenom = Math.max(1, d.rootPath === '/' ? cap : cats.reduce((s, c) => s + c.totalBytes, 0));
       document.getElementById('dash-seg-bar').innerHTML = cats.map(c => {
-        const pct = Math.max(2, (c.totalBytes / totalCatBytes) * 100);
+        const pct = Math.max(1.2, (c.totalBytes / barDenom) * 100);
         const col = CAT_COLORS[c.category] || 'var(--accent)';
         return '<div class="seg" style="width:' + pct + '%;background:' + col + '" title="' + esc(c.category + ': ' + fmtBytes(c.totalBytes)) + '"></div>';
       }).join('');
 
-      document.getElementById('dash-cat-body').innerHTML = cats.map(c =>
-        '<tr><td><span style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:8px;background:' + (CAT_COLORS[c.category] || 'var(--accent)') + '"></span>' + esc(c.category) + '</td><td class="text-right mono">' + c.fileCount + '</td><td class="text-right mono">' + fmtBytes(c.totalBytes) + '</td></tr>'
+      const legendEl = document.getElementById('dash-seg-legend');
+      legendEl.innerHTML = cats.slice(0, 8).map(c =>
+        '<span class="legend-item" data-cat-jump="' + esc(c.category) + '">' +
+          '<span class="legend-dot" style="background:' + (CAT_COLORS[c.category] || 'var(--accent)') + '"></span>' +
+          '<span>' + esc(c.category) + '</span>' +
+          '<span class="mono" style="color:var(--text-primary);font-weight:500;">' + fmtBytes(c.totalBytes) + '</span>' +
+        '</span>'
       ).join('');
-
-      const largest = (d.files || []).filter(f => !f.isDirectory).slice(0, 8);
-      const largeBody = document.getElementById('dash-large-body');
-      largeBody.innerHTML = largest.map((f, idx) =>
-        '<tr class="clickable" data-large-idx="' + idx + '"><td class="mono" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(f.name) + '</td><td>' + esc(f.category) + '</td><td class="text-right mono">' + fmtBytes(f.size) + '</td></tr>'
-      ).join('');
-      largeBody.querySelectorAll('tr').forEach(tr => {
-        tr.addEventListener('click', () => openInspector(largest[Number(tr.dataset.largeIdx)]));
+      legendEl.querySelectorAll('[data-cat-jump]').forEach(el => {
+        el.addEventListener('click', () => openCategoryInAnalyzer(el.dataset.catJump));
       });
 
+      // Storage Categories Table with macOS (i) Inspect Button
+      const totalCatBytes = Math.max(1, cats.reduce((s, c) => s + c.totalBytes, 0));
+      const catBody = document.getElementById('dash-cat-body');
+      catBody.innerHTML = cats.map(c => {
+        const share = ((c.totalBytes / totalCatBytes) * 100).toFixed(1);
+        return '<tr class="clickable" data-cat-row="' + esc(c.category) + '">' +
+          '<td><span class="legend-dot" style="display:inline-block;margin-right:8px;background:' + (CAT_COLORS[c.category] || 'var(--accent)') + '"></span><strong>' + esc(c.category) + '</strong></td>' +
+          '<td class="text-right mono" style="color:var(--text-secondary);">' + c.fileCount.toLocaleString() + '</td>' +
+          '<td class="text-right mono" style="color:var(--text-secondary);">' + share + '%</td>' +
+          '<td class="text-right mono" style="font-weight:600;">' + fmtBytes(c.totalBytes) + '</td>' +
+          '<td class="text-right"><button type="button" class="info-circle-btn" data-cat-info="' + esc(c.category) + '" title="Inspect & clean ' + esc(c.category) + '">i</button></td>' +
+        '</tr>';
+      }).join('');
+      catBody.querySelectorAll('[data-cat-row]').forEach(tr => {
+        tr.addEventListener('click', () => openCategoryInAnalyzer(tr.dataset.catRow));
+      });
+
+      // Largest Folders Table (True Rolled-Up Sizes!)
+      const topDirs = d.topDirectories || [];
+      const dirBody = document.getElementById('dash-dirs-body');
+      if (topDirs.length === 0) {
+        dirBody.innerHTML = '<tr><td colspan="4" class="caption">No subdirectories with indexed files yet.</td></tr>';
+      } else {
+        dirBody.innerHTML = topDirs.slice(0, 10).map((dir, idx) =>
+          '<tr class="clickable" data-dir-idx="' + idx + '">' +
+            '<td class="mono" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + esc(dir.path) + '"><strong>' + esc(dir.name) + '/</strong><div class="caption" style="margin:0;overflow:hidden;text-overflow:ellipsis;">' + esc(dir.parentPath) + '</div></td>' +
+            '<td class="text-right mono" style="color:var(--text-secondary);">' + (dir.itemCount || 0).toLocaleString() + '</td>' +
+            '<td class="text-right mono" style="font-weight:600;">' + fmtBytes(dir.size) + '</td>' +
+            '<td class="text-right"><button type="button" class="icon-btn danger" data-trash-dir="' + idx + '" ' + (dir.isProtected ? 'disabled title="Protected Directory"' : 'title="Move Folder to Trash"') + '>' +
+              '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button></td>' +
+          '</tr>'
+        ).join('');
+        dirBody.querySelectorAll('[data-trash-dir]').forEach(btn => {
+          btn.addEventListener('click', e => {
+            e.stopPropagation();
+            const dir = topDirs[Number(btn.dataset.trashDir)];
+            requestTrashPaths([dir.path], dir.size, 'Folder Cleanup', 'Move Folder "' + dir.name + '" to Trash?');
+          });
+        });
+        dirBody.querySelectorAll('tr[data-dir-idx]').forEach(tr => {
+          tr.addEventListener('click', () => {
+            const dir = topDirs[Number(tr.dataset.dirIdx)];
+            activeCategoryFilter = null;
+            currentDir = dir.path;
+            switchView('analyzer', 'Disk Analyzer');
+            renderAnalyzer();
+          });
+        });
+      }
+
+      // File Type / Extension Breakdown
+      const exts = d.fileTypeBreakdown || [];
+      const maxExt = Math.max(1, exts[0]?.totalBytes || 1);
+      const extBody = document.getElementById('dash-ext-body');
+      extBody.innerHTML = exts.length === 0
+        ? '<tr><td colspan="4" class="caption">No file extensions analyzed yet.</td></tr>'
+        : exts.map(x => {
+            const w = Math.max(4, Math.round((x.totalBytes / maxExt) * 100));
+            return '<tr><td class="mono" style="font-weight:600;">' + esc(x.extension) + '</td>' +
+              '<td class="text-right mono" style="color:var(--text-secondary);">' + x.fileCount.toLocaleString() + '</td>' +
+              '<td><span class="mini-track"><span class="mini-fill" style="width:' + w + '%"></span></span></td>' +
+              '<td class="text-right mono">' + fmtBytes(x.totalBytes) + '</td></tr>';
+          }).join('');
+
+      renderDashboardRightCard();
+
+      // Root Engine Telemetry
       document.getElementById('pipe-duration').textContent = 'Completed in ' + d.durationMs + ' ms · Scan ID ' + d.scanId;
       document.getElementById('pipe-body').innerHTML = (d.pipelineStages || []).map(p =>
         '<tr><td class="mono">0' + p.stage + '</td><td style="font-weight:500;">' + esc(p.name) + '</td><td class="ok mono">' + esc(p.status) + '</td><td class="mono" style="color:var(--text-secondary);">' + esc(p.detail) + '</td></tr>'
@@ -1432,11 +1959,11 @@ HTML_PAGE = """<!doctype html>
       document.getElementById('sql-db-path').textContent = t.databaseFile || '.diskpulse_index.sqlite';
       document.getElementById('sql-telemetry-body').innerHTML = [
         ['Journal Mode', String(t.journalMode || 'wal').toUpperCase()],
-        ['file_index Rows', t.totalFileIndexRows ?? 0],
-        ['hash_cache Rows', t.totalHashCacheRows ?? 0],
-        ['skipped_locations', t.totalSkippedRows ?? 0],
+        ['file_index Rows', (t.totalFileIndexRows ?? 0).toLocaleString()],
+        ['hash_cache Rows', (t.totalHashCacheRows ?? 0).toLocaleString()],
+        ['skipped_locations', (t.totalSkippedRows ?? 0).toLocaleString()],
         ['Recorded Scan Runs', t.totalScanRuns ?? 0],
-        ['Cache Hits', d.cachedHits ?? 0]
+        ['Incremental Cache Hits', d.cachedHits ?? 0]
       ].map(([k, v]) => '<tr><td style="color:var(--text-secondary);">' + esc(k) + '</td><td class="text-right mono" style="font-weight:600;">' + esc(v) + '</td></tr>').join('');
 
       document.getElementById('probe-body').innerHTML = (d.rootLocationsProbe || []).map(loc => {
@@ -1447,69 +1974,185 @@ HTML_PAGE = """<!doctype html>
       renderAnalyzer();
       renderDuplicates();
       renderRecommendations();
+      renderTrashView();
+    }
+
+    function openCategoryInAnalyzer(categoryName) {
+      if (categoryName === 'Bin (Trash)') {
+        switchView('trash', 'Trash & Reclaimed');
+        return;
+      }
+      activeCategoryFilter = categoryName;
+      selectedPaths.clear();
+      switchView('analyzer', 'Disk Analyzer');
+      renderAnalyzer();
+    }
+
+    function updateSelectedTrashButton(visibleList) {
+      const btn = document.getElementById('btn-trash-selected');
+      const matched = (scanData?.files || []).filter(f => selectedPaths.has(f.path));
+      const sum = matched.reduce((s, f) => s + (f.size || 0), 0);
+      if (selectedPaths.size === 0) {
+        btn.disabled = true;
+        btn.textContent = 'Move Selected to Trash';
+      } else {
+        btn.disabled = false;
+        btn.textContent = 'Move ' + selectedPaths.size + ' to Trash (' + fmtBytes(sum) + ')';
+      }
     }
 
     function renderAnalyzer() {
       if (!scanData) return;
       const q = (document.getElementById('an-search').value || document.getElementById('global-search').value || '').toLowerCase();
-      document.getElementById('an-path').textContent = currentDir;
+      document.getElementById('an-path').textContent = activeCategoryFilter ? ('Category: ' + activeCategoryFilter) : currentDir;
+      const banner = document.getElementById('an-filter-banner');
+      if (activeCategoryFilter) {
+        banner.classList.add('show');
+        document.getElementById('an-filter-text').textContent = 'Showing indexed items in category: ' + activeCategoryFilter;
+      } else {
+        banner.classList.remove('show');
+      }
+
       const all = scanData.files || [];
-      let children = all.filter(f => f.parentPath === currentDir);
-      if (children.length === 0 && currentDir === '/') children = all.slice(0, 40);
-      if (q) children = all.filter(f => f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q));
+      let children;
+      if (activeCategoryFilter) {
+        children = all.filter(f => !f.isDirectory && f.category === activeCategoryFilter);
+      } else {
+        children = all.filter(f => f.parentPath === currentDir);
+        if (children.length === 0 && currentDir === '/') children = all.slice(0, 60);
+      }
+      if (q) {
+        children = all.filter(f => f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q));
+      }
       children.sort((a, b) => (b.size - a.size) || a.name.localeCompare(b.name));
 
+      // Interactive Treemap (Real Rolled-Up Sizes!)
       const topTm = children.slice(0, 7);
       const sumTm = Math.max(1, topTm.reduce((s, x) => s + Math.max(1024, x.size), 0));
-      document.getElementById('treemap-box').innerHTML = topTm.map((item, idx) => {
-        const flex = Math.max(8, (Math.max(1024, item.size) / sumTm) * 100);
-        return '<button type="button" class="tm-block" style="flex:' + flex + '" data-tm-idx="' + idx + '">' +
-          '<div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(item.name) + '</div>' +
-          '<div class="mono" style="font-size:11px;color:var(--text-secondary);">' + fmtBytes(item.size) + '</div></button>';
-      }).join('');
+      document.getElementById('treemap-box').innerHTML = topTm.length === 0
+        ? '<div class="caption" style="padding:18px;">No indexed children inside this directory. Click Up Directory to go back.</div>'
+        : topTm.map((item, idx) => {
+            const flex = Math.max(9, (Math.max(1024, item.size) / sumTm) * 100);
+            return '<button type="button" class="tm-block" style="flex:' + flex + '" data-tm-idx="' + idx + '">' +
+              '<div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(item.name) + (item.isDirectory ? '/' : '') + '</div>' +
+              '<div class="mono" style="font-size:11px;color:var(--text-secondary);">' + fmtBytes(item.size) + '</div></button>';
+          }).join('');
 
       document.querySelectorAll('.tm-block').forEach(el => {
         el.addEventListener('click', () => {
           const target = topTm[Number(el.dataset.tmIdx)];
-          if (target.isDirectory) { currentDir = target.path; renderAnalyzer(); }
+          if (target.isDirectory) { activeCategoryFilter = null; currentDir = target.path; selectedPaths.clear(); renderAnalyzer(); }
           else { openInspector(target); }
         });
       });
 
-      const listSlice = children.slice(0, 80);
+      const listSlice = children.slice(0, 100);
       const bodyEl = document.getElementById('an-body');
-      bodyEl.innerHTML = listSlice.map((item, idx) =>
-        '<tr class="clickable" data-an-idx="' + idx + '"><td class="mono">' + (item.isDirectory ? '<strong>' + esc(item.name) + '/</strong>' : esc(item.name)) +
-        '</td><td>' + esc(item.category) + '</td><td class="mono" style="color:var(--text-secondary);">' + esc(item.permissions) + '</td><td class="text-right mono">' + fmtBytes(item.size) + '</td></tr>'
-      ).join('');
+      bodyEl.innerHTML = listSlice.map((item, idx) => {
+        const checked = selectedPaths.has(item.path) ? 'checked' : '';
+        return '<tr class="clickable' + (checked ? ' selected' : '') + '" data-an-idx="' + idx + '">' +
+          '<td><input type="checkbox" class="an-row-cb" data-cb-idx="' + idx + '" ' + checked + ' ' + (item.isProtected ? 'disabled title="SIP Protected"' : '') + ' /></td>' +
+          '<td class="mono" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + esc(item.path) + '">' + (item.isDirectory ? '<strong>' + esc(item.name) + '/</strong>' : esc(item.name)) + '</td>' +
+          '<td>' + esc(item.category) + '</td>' +
+          '<td class="mono" style="color:var(--text-secondary);">' + esc(item.permissions) + '</td>' +
+          '<td class="text-right mono" style="font-weight:600;">' + fmtBytes(item.size) + '</td>' +
+          '<td class="text-right"><button type="button" class="icon-btn danger" data-an-trash="' + idx + '" ' + (item.isProtected ? 'disabled title="SIP Protected"' : 'title="Move to Trash"') + '>' +
+            '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button></td>' +
+        '</tr>';
+      }).join('');
 
-      bodyEl.querySelectorAll('tr').forEach(tr => {
+      bodyEl.querySelectorAll('.an-row-cb').forEach(cb => {
+        cb.addEventListener('click', e => e.stopPropagation());
+        cb.addEventListener('change', () => {
+          const item = listSlice[Number(cb.dataset.cbIdx)];
+          if (cb.checked) selectedPaths.add(item.path);
+          else selectedPaths.delete(item.path);
+          cb.closest('tr').classList.toggle('selected', cb.checked);
+          updateSelectedTrashButton(listSlice);
+        });
+      });
+
+      bodyEl.querySelectorAll('[data-an-trash]').forEach(btn => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          const item = listSlice[Number(btn.dataset.anTrash)];
+          requestTrashPaths([item.path], item.size, 'Disk Analyzer', 'Move "' + item.name + '" to Trash?');
+        });
+      });
+
+      bodyEl.querySelectorAll('tr[data-an-idx]').forEach(tr => {
         tr.addEventListener('click', () => {
           const item = listSlice[Number(tr.dataset.anIdx)];
-          if (item.isDirectory) { currentDir = item.path; renderAnalyzer(); }
+          if (item.isDirectory) { activeCategoryFilter = null; currentDir = item.path; selectedPaths.clear(); renderAnalyzer(); }
           else { openInspector(item); }
         });
       });
+
+      const selectAll = document.getElementById('an-select-all');
+      selectAll.checked = false;
+      selectAll.onchange = () => {
+        listSlice.forEach(item => {
+          if (item.isProtected) return;
+          if (selectAll.checked) selectedPaths.add(item.path);
+          else selectedPaths.delete(item.path);
+        });
+        renderAnalyzer();
+      };
+
+      updateSelectedTrashButton(listSlice);
     }
 
     function renderDuplicates() {
       const groups = scanData?.duplicateGroups || [];
       const container = document.getElementById('dup-container');
+      const allExtraPaths = [];
+      let allExtraBytes = 0;
+      groups.forEach(g => {
+        (g.files || []).slice(1).forEach(f => {
+          if (!f.isProtected) { allExtraPaths.push(f.path); allExtraBytes += f.size; }
+        });
+      });
+
+      const allBtn = document.getElementById('btn-trash-all-dups');
+      allBtn.disabled = allExtraPaths.length === 0;
+      allBtn.textContent = allExtraPaths.length > 0
+        ? ('Trash All ' + allExtraPaths.length + ' Extra Copies (' + fmtBytes(allExtraBytes) + ')')
+        : 'Trash All Extra Copies';
+      allBtn.onclick = () => requestTrashPaths(allExtraPaths, allExtraBytes, 'Duplicate Finder', 'Move ' + allExtraPaths.length + ' Redundant Duplicate Copies to Trash?');
+
       if (groups.length === 0) {
-        container.innerHTML = '<div class="caption">No exact SHA-256 duplicate clusters detected in current root scope.</div>';
+        container.innerHTML = '<div class="caption">No exact SHA-256 duplicate clusters detected in current root scope. Try scanning Home Folder (~) or Root (/).</div>';
         return;
       }
-      container.innerHTML = groups.map((g, gi) =>
-        '<div style="background:var(--bg-secondary);border-radius:8px;padding:14px;box-shadow:var(--shadow-card);">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-            '<div><strong>' + esc(g.files[0]?.name || 'Duplicate') + '</strong> <span class="mono caption">SHA-256: ' + esc(g.sha256.slice(0, 20)) + '… · ' + g.files.length + ' copies</span></div>' +
-            '<div class="mono ok" style="font-weight:600;">Reclaim ' + fmtBytes(g.reclaimableBytes) + '</div>' +
+      container.innerHTML = groups.map((g, gi) => {
+        const extras = (g.files || []).slice(1).filter(f => !f.isProtected);
+        return '<div style="background:var(--bg-secondary);border-radius:8px;padding:14px;box-shadow:var(--shadow-card);">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">' +
+            '<div><strong>' + esc(g.files[0]?.name || 'Duplicate') + '</strong> <span class="mono caption">SHA-256: ' + esc(g.sha256.slice(0, 18)) + '… · ' + g.files.length + ' copies · ' + fmtBytes(g.fileSize) + ' each</span></div>' +
+            '<div style="display:flex;align-items:center;gap:10px;">' +
+              '<span class="mono ok" style="font-weight:600;">Reclaim ' + fmtBytes(g.reclaimableBytes) + '</span>' +
+              '<button type="button" class="btn sm danger-soft" data-dup-clean="' + gi + '" ' + (extras.length === 0 ? 'disabled' : '') + '>Trash ' + extras.length + ' Extra</button>' +
+            '</div>' +
           '</div>' +
           '<div style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">' +
-            g.files.map((f, fi) => '<div class="mono" data-dup="' + gi + ':' + fi + '" style="cursor:pointer;font-size:11.5px;padding:3px 6px;border-radius:4px;color:' + (fi === 0 ? 'var(--sys-green)' : 'var(--text-secondary)') + ';">[' + (fi === 0 ? 'KEEP' : 'COPY') + '] ' + esc(f.path) + ' (' + fmtBytes(f.size) + ')</div>').join('') +
+            g.files.map((f, fi) =>
+              '<div class="mono" data-dup="' + gi + ':' + fi + '" style="cursor:pointer;font-size:11.5px;padding:4px 6px;border-radius:4px;display:flex;justify-content:space-between;gap:8px;color:' + (fi === 0 ? 'var(--sys-green)' : 'var(--text-secondary)') + ';">' +
+                '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">[' + (fi === 0 ? 'KEEP NEWEST' : 'DUPLICATE') + '] ' + esc(f.path) + '</span>' +
+                '<span style="flex-shrink:0;">' + fmtBytes(f.size) + '</span>' +
+              '</div>'
+            ).join('') +
           '</div>' +
-        '</div>'
-      ).join('');
+        '</div>';
+      }).join('');
+
+      container.querySelectorAll('[data-dup-clean]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const g = groups[Number(btn.dataset.dupClean)];
+          const extras = (g.files || []).slice(1).filter(f => !f.isProtected);
+          requestTrashPaths(extras.map(f => f.path), g.reclaimableBytes, 'Duplicate Cluster Cleanup', 'Keep Newest & Trash ' + extras.length + ' Duplicate(s)?');
+        });
+      });
+
       container.querySelectorAll('[data-dup]').forEach(el => {
         el.addEventListener('click', () => {
           const [gi, fi] = el.dataset.dup.split(':').map(Number);
@@ -1522,24 +2165,104 @@ HTML_PAGE = """<!doctype html>
       const recs = scanData?.recommendations || [];
       const container = document.getElementById('rec-container');
       if (recs.length === 0) {
-        container.innerHTML = '<div class="caption">No cleanup recommendations triggered in current scope.</div>';
+        container.innerHTML = '<div class="caption">Your scanned scope is clean! No high-impact cleanup rules triggered.</div>';
         return;
       }
-      container.innerHTML = recs.map(r =>
-        '<div style="background:var(--bg-secondary);border-radius:8px;padding:14px;box-shadow:var(--shadow-card);">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">' +
-            '<div><strong>' + esc(r.title) + '</strong><div class="caption">' + esc(r.category) + ' · Risk: ' + esc(r.risk) + ' · ' + r.affectedPaths.length + ' paths</div></div>' +
-            '<div class="mono ok" style="font-size:15px;font-weight:700;">' + fmtBytes(r.reclaimableBytes) + '</div>' +
+      container.innerHTML = recs.map((r, ri) => {
+        const riskCls = r.risk === 'Safe' ? 'ok' : (r.risk === 'Low Risk' ? 'warn' : 'err');
+        const btnLabel = r.isTrashEmptyAction
+          ? ('Empty Bin Permanently (' + fmtBytes(r.reclaimableBytes) + ')')
+          : ('Move to Trash (' + fmtBytes(r.reclaimableBytes) + ')');
+        return '<div style="background:var(--bg-secondary);border-radius:8px;padding:15px;box-shadow:var(--shadow-card);">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">' +
+            '<div><strong>' + esc(r.title) + '</strong><div class="caption">' + esc(r.category) + ' · Risk: <span class="' + riskCls + '" style="font-weight:600;">' + esc(r.risk) + '</span> · ' + (r.affectedPaths || []).length + ' path(s)</div></div>' +
+            '<button type="button" class="btn danger" data-rec-clean="' + ri + '">' + esc(btnLabel) + '</button>' +
           '</div>' +
           '<div style="margin-top:10px;display:grid;gap:5px;font-size:12px;">' +
             '<div><span style="color:var(--text-secondary);font-weight:600;">1. Contents:</span> ' + esc(r.whatItContains) + '</div>' +
             '<div><span style="color:var(--text-secondary);font-weight:600;">2. Why Safe:</span> ' + esc(r.whySafeToDelete) + '</div>' +
             '<div><span style="color:var(--text-secondary);font-weight:600;">3. Impact:</span> ' + esc(r.deletionImpact) + '</div>' +
             '<div><span style="color:var(--text-secondary);font-weight:600;">4. Regenerates:</span> ' + (r.regeneratesAutomatically ? 'Yes' : 'No') + ' — ' + esc(r.regenerationNote) + '</div>' +
-            '<div><span style="color:var(--text-secondary);font-weight:600;">5. Reclaimable:</span> <span class="mono ok">' + fmtBytes(r.reclaimableBytes) + '</span></div>' +
+            '<div><span style="color:var(--text-secondary);font-weight:600;">5. Reclaimable:</span> <span class="mono ok" style="font-weight:600;">' + fmtBytes(r.reclaimableBytes) + '</span></div>' +
           '</div>' +
-        '</div>'
-      ).join('');
+        '</div>';
+      }).join('');
+
+      container.querySelectorAll('[data-rec-clean]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const r = recs[Number(btn.dataset.recClean)];
+          if (r.isTrashEmptyAction) {
+            requestEmptyBin(r.reclaimableBytes);
+          } else {
+            requestTrashPaths(r.affectedPaths || [], r.reclaimableBytes, r.title, 'Clean "' + r.title + '"?');
+          }
+        });
+      });
+    }
+
+    function renderTrashView() {
+      const items = scanData?.trashItems || [];
+      const logs = scanData?.auditLog || [];
+      const stagedBytes = items.reduce((s, it) => s + (it.size || 0), 0);
+      const totalReclaimed = logs
+        .filter(l => l.action && !l.action.startsWith('Restored'))
+        .reduce((s, l) => s + (l.bytesReclaimed || 0), 0);
+
+      document.getElementById('trash-kpi-count').textContent = items.length.toLocaleString();
+      document.getElementById('trash-kpi-size').textContent = fmtBytes(stagedBytes);
+      document.getElementById('trash-kpi-reclaimed').textContent = fmtBytes(totalReclaimed);
+
+      const emptyBtn = document.getElementById('btn-empty-bin');
+      emptyBtn.onclick = () => requestEmptyBin(stagedBytes);
+
+      const itemsBody = document.getElementById('trash-items-body');
+      if (items.length === 0) {
+        itemsBody.innerHTML = '<tr><td colspan="4" class="caption">No items staged in DiskPulse Trash yet. Delete items from Dashboard, Disk Analyzer, Duplicates, or Smart Cleanup to reclaim space.</td></tr>';
+      } else {
+        itemsBody.innerHTML = items.map(it =>
+          '<tr>' +
+            '<td class="mono" style="max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + esc(it.originalPath) + '"><strong>' + esc(it.name) + '</strong><div class="caption" style="margin:0;overflow:hidden;text-overflow:ellipsis;">' + esc(it.originalPath) + '</div></td>' +
+            '<td>' + esc(it.sourceAction) + '</td>' +
+            '<td class="text-right mono">' + fmtBytes(it.size) + '</td>' +
+            '<td class="text-right"><button type="button" class="btn sm" data-restore-id="' + esc(it.trashId) + '">Restore</button></td>' +
+          '</tr>'
+        ).join('');
+        itemsBody.querySelectorAll('[data-restore-id]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            try {
+              const res = await fetch('/api/trash/restore', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ trashId: btn.dataset.restoreId })
+              });
+              const data = await res.json();
+              if (data.restored) {
+                showToast('Restored "' + data.name + '" to original path');
+                await runScan(true);
+              } else {
+                showToast('Restore failed: ' + (data.error || 'Unknown error'));
+                btn.disabled = false;
+              }
+            } catch (err) {
+              showToast('Restore error: ' + err.message);
+              btn.disabled = false;
+            }
+          });
+        });
+      }
+
+      const logBody = document.getElementById('audit-log-body');
+      if (logs.length === 0) {
+        logBody.innerHTML = '<tr><td colspan="4" class="caption">No cleanup actions recorded yet.</td></tr>';
+      } else {
+        logBody.innerHTML = logs.map(l =>
+          '<tr><td class="mono" style="color:var(--text-secondary);">' + esc((l.timestamp || '').slice(11, 19)) + '</td>' +
+          '<td>' + esc(l.action) + '<div class="caption mono" style="margin:0;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(l.detail) + '</div></td>' +
+          '<td class="text-right mono">' + l.itemCount + '</td>' +
+          '<td class="text-right mono ok">' + fmtBytes(l.bytesReclaimed) + '</td></tr>'
+        ).join('');
+      }
     }
 
     async function runScan(silentToast) {
@@ -1549,7 +2272,7 @@ HTML_PAGE = """<!doctype html>
       const rootPath = document.getElementById('opt-root').value;
       const workers = Number(document.getElementById('opt-workers').value);
       const incremental = document.getElementById('opt-cache').checked;
-      document.getElementById('status-text').textContent = 'Scanning ' + rootPath + ' via Python 3.11 os.scandir() + SQLite WAL...';
+      document.getElementById('status-text').textContent = 'Scanning ' + rootPath + ' via Python os.scandir() + recursive folder rollup + SQLite WAL...';
       try {
         const res = await fetch('/api/scan', {
           method: 'POST',
@@ -1557,11 +2280,15 @@ HTML_PAGE = """<!doctype html>
           body: JSON.stringify({ rootPath, workers, incremental })
         });
         scanData = await res.json();
+        if (!res.ok) throw new Error(scanData.error || 'Scan failed');
         currentDir = scanData.rootPath || '/';
         document.getElementById('status-text').textContent =
-          'Scan Complete in ' + scanData.durationMs + ' ms · ' + scanData.indexedFilesCount + ' files · ' + scanData.cachedHits + ' SQLite cache hits · ' + scanData.skippedCount + ' skipped';
+          'Scan Complete in ' + scanData.durationMs + ' ms · ' + scanData.indexedFilesCount.toLocaleString() + ' files · ' + scanData.indexedDirsCount.toLocaleString() + ' dirs · ' + scanData.cachedHits + ' cache hits · ' + scanData.skippedCount + ' skipped';
         renderAll();
-        if (!silentToast) showToast('Root scan complete (' + scanData.durationMs + ' ms)');
+        if (!silentToast) showToast('Disk analysis complete (' + scanData.durationMs + ' ms)');
+      } catch (err) {
+        document.getElementById('status-text').textContent = 'Scan error: ' + err.message;
+        showToast('Scan error: ' + err.message);
       } finally {
         btn1.disabled = btn2.disabled = false;
       }
@@ -1612,7 +2339,21 @@ HTML_PAGE = """<!doctype html>
       });
     }
 
-    // Command Palette (⌘K)
+    // Keep Dashboard scope dropdown and Root Engine scope dropdown synced
+    const topScope = document.getElementById('top-scope-select');
+    const engScope = document.getElementById('opt-root');
+    topScope.addEventListener('change', () => { engScope.value = topScope.value; runScan(false); });
+    engScope.addEventListener('change', () => { topScope.value = engScope.value; });
+
+    document.getElementById('btn-quick-cleanup').addEventListener('click', () => switchView('cleanup', 'Smart Cleanup'));
+    document.getElementById('btn-clear-cat-filter').addEventListener('click', () => { activeCategoryFilter = null; renderAnalyzer(); });
+    document.getElementById('btn-trash-selected').addEventListener('click', () => {
+      const matched = (scanData?.files || []).filter(f => selectedPaths.has(f.path) && !f.isProtected);
+      const total = matched.reduce((s, f) => s + (f.size || 0), 0);
+      requestTrashPaths(matched.map(f => f.path), total, 'Disk Analyzer Multi-Select');
+    });
+
+    // Command Palette (⌘K) & Shortcuts (⌘/)
     const paletteBackdrop = document.getElementById('palette-backdrop');
     const paletteInput = document.getElementById('palette-input');
     const paletteResults = document.getElementById('palette-results');
@@ -1627,12 +2368,13 @@ HTML_PAGE = """<!doctype html>
     function closeModals() {
       paletteBackdrop.classList.remove('open');
       shortcutsBackdrop.classList.remove('open');
+      closeConfirmModal();
     }
 
     function renderPalette(q) {
       const lower = q.toLowerCase();
       const items = [
-        { label: 'Run Python + SQLite Root Scan (/)', hint: '⌘⇧R', run: () => { closeModals(); runScan(false); } },
+        { label: 'Run Python + SQLite Root Scan', hint: '⌘⇧R', run: () => { closeModals(); runScan(false); } },
         { label: 'Run Cold vs Incremental Benchmark', hint: '⌘B', run: () => { closeModals(); switchView('root-engine', 'Root Engine'); runBenchmark(); } },
         ...NAV_ORDER.map(([id, title], idx) => ({
           label: 'Go to ' + title,
@@ -1661,19 +2403,18 @@ HTML_PAGE = """<!doctype html>
     document.getElementById('btn-shortcuts').addEventListener('click', () => shortcutsBackdrop.classList.add('open'));
     document.getElementById('btn-close-shortcuts').addEventListener('click', closeModals);
 
-    // Inline Top Bar Search
     document.getElementById('global-search').addEventListener('input', e => {
       if (e.target.value.trim().length > 0) {
+        activeCategoryFilter = null;
         switchView('analyzer', 'Disk Analyzer');
         renderAnalyzer();
       }
     });
 
-    // macOS First-Class Keyboard Shortcuts
     document.addEventListener('keydown', e => {
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === 'Escape') {
-        if (paletteBackdrop.classList.contains('open') || shortcutsBackdrop.classList.contains('open')) {
+        if (paletteBackdrop.classList.contains('open') || shortcutsBackdrop.classList.contains('open') || confirmBackdrop.classList.contains('open')) {
           closeModals();
         } else {
           closeInspector();
@@ -1686,7 +2427,7 @@ HTML_PAGE = """<!doctype html>
       } else if (mod && e.key === '/') {
         e.preventDefault();
         shortcutsBackdrop.classList.toggle('open');
-      } else if (mod && e.key === '\\\\') {
+      } else if (mod && e.key === '\\') {
         e.preventDefault();
         toggleSidebar();
       } else if (mod && e.shiftKey && e.key.toLowerCase() === 'r') {
@@ -1696,14 +2437,14 @@ HTML_PAGE = """<!doctype html>
         e.preventDefault();
         switchView('root-engine', 'Root Engine');
         runBenchmark();
-      } else if (mod && ['1','2','3','4','5','6'].includes(e.key)) {
+      } else if (mod && ['1','2','3','4','5','6','7'].includes(e.key)) {
         e.preventDefault();
         const pair = NAV_ORDER[Number(e.key) - 1];
         if (pair) switchView(pair[0], pair[1]);
       }
     });
 
-    // Drag-and-Drop Content In (macos-design-skill)
+    // Drag-and-Drop Overlay
     const winEl = document.getElementById('macos-window');
     const dropOverlay = document.getElementById('drop-overlay');
     let dragCounter = 0;
@@ -1718,16 +2459,10 @@ HTML_PAGE = """<!doctype html>
       if (files.length > 0) {
         const f = files[0];
         openInspector({
-          name: f.name,
-          path: 'Dropped Local File / ' + f.name,
-          parentPath: '/',
-          size: f.size,
-          category: 'Dropped Item',
-          permissions: '-rw-r--r--',
-          owner: 'local-user',
-          modifiedAt: new Date(f.lastModified).toISOString(),
-          isProtected: false,
-          sha256: null
+          name: f.name, path: 'Dropped Local File / ' + f.name, parentPath: '/',
+          size: f.size, category: 'Dropped Item', permissions: '-rw-r--r--',
+          owner: 'local-user', modifiedAt: new Date(f.lastModified).toISOString(),
+          isProtected: true, sha256: null
         });
         showToast('Inspected ' + files.length + ' dropped item(s)');
       }
@@ -1738,10 +2473,12 @@ HTML_PAGE = """<!doctype html>
     document.getElementById('btn-benchmark').addEventListener('click', runBenchmark);
     document.getElementById('an-search').addEventListener('input', renderAnalyzer);
     document.getElementById('btn-up-dir').addEventListener('click', () => {
+      activeCategoryFilter = null;
       if (currentDir === '/' || !currentDir) return;
       const parts = currentDir.split('/').filter(Boolean);
       parts.pop();
       currentDir = parts.length ? '/' + parts.join('/') : '/';
+      selectedPaths.clear();
       renderAnalyzer();
     });
 
@@ -1786,11 +2523,17 @@ class DiskPulseHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == "/api/health":
-            self._send_json({"status": "ok", "stack": "Hybrid Swift 6 + Python 3.11"})
+            self._send_json({"status": "ok", "stack": "Hybrid Swift 6 + Python 3.11+"})
             return
 
         if self.path == "/api/sources":
             self._send_json({"files": list_hybrid_source_files()})
+            return
+
+        if self.path == "/api/trash":
+            with SCAN_LOCK:
+                state = get_trash_and_audit_state(SQLITE_DB_PATH)
+            self._send_json(state)
             return
 
         if self.path == "/api/download-bundle":
@@ -1813,11 +2556,11 @@ class DiskPulseHandler(BaseHTTPRequestHandler):
             if self.path == "/api/scan":
                 body = self._read_json_body()
                 req_root = str(body.get("rootPath", "/"))
-                target_root = str(ROOT_DIR) if req_root == "workspace" else "/"
-                workers = max(1, min(16, int(body.get("workers", 4))))
+                target_root = resolve_target_root(req_root)
+                workers = max(1, min(16, int(body.get("workers", 6))))
                 incremental = bool(body.get("incremental", True))
-                max_files = max(200, min(2500, int(body.get("maxFiles", 900))))
-                max_depth = 3 if target_root == "/" else 5
+                max_files = max(500, min(25000, int(body.get("maxFiles", 12000))))
+                max_depth = max(3, min(10, int(body.get("maxDepth", 7))))
 
                 with SCAN_LOCK:
                     result = run_root_scan_pipeline(
@@ -1831,27 +2574,56 @@ class DiskPulseHandler(BaseHTTPRequestHandler):
                 self._send_json(result)
                 return
 
+            if self.path == "/api/trash":
+                body = self._read_json_body()
+                raw_paths = body.get("paths", [])
+                if not isinstance(raw_paths, list) or not raw_paths:
+                    self._send_json({"error": "No valid paths provided"}, status=400)
+                    return
+                paths = [str(p) for p in raw_paths if isinstance(p, str) and p.strip()]
+                source_action = str(body.get("sourceAction", "User Cleanup"))[:80]
+                with SCAN_LOCK:
+                    res = move_paths_to_trash(paths, SQLITE_DB_PATH, source_action=source_action)
+                self._send_json(res)
+                return
+
+            if self.path == "/api/trash/restore":
+                body = self._read_json_body()
+                trash_id = str(body.get("trashId", "")).strip()
+                if not trash_id:
+                    self._send_json({"error": "Missing trashId"}, status=400)
+                    return
+                with SCAN_LOCK:
+                    res = restore_from_trash(trash_id, SQLITE_DB_PATH)
+                self._send_json(res, status=200 if res.get("restored") else 400)
+                return
+
+            if self.path == "/api/trash/empty":
+                with SCAN_LOCK:
+                    res = empty_trash_bin(SQLITE_DB_PATH)
+                self._send_json(res)
+                return
+
             if self.path == "/api/benchmark":
                 body = self._read_json_body()
                 req_root = str(body.get("rootPath", "/"))
-                target_root = str(ROOT_DIR) if req_root == "workspace" else "/"
-                workers = max(1, min(16, int(body.get("workers", 4))))
-                max_depth = 3 if target_root == "/" else 5
+                target_root = resolve_target_root(req_root)
+                workers = max(1, min(16, int(body.get("workers", 6))))
 
                 with SCAN_LOCK:
                     cold = run_root_scan_pipeline(
                         root_path=target_root,
                         db_path=SQLITE_DB_PATH,
-                        max_files=600,
-                        max_depth=max_depth,
+                        max_files=2500,
+                        max_depth=5,
                         workers=workers,
                         use_incremental_cache=False,
                     )
                     warm = run_root_scan_pipeline(
                         root_path=target_root,
                         db_path=SQLITE_DB_PATH,
-                        max_files=600,
-                        max_depth=max_depth,
+                        max_files=2500,
+                        max_depth=5,
                         workers=workers,
                         use_incremental_cache=True,
                     )
@@ -1861,13 +2633,13 @@ class DiskPulseHandler(BaseHTTPRequestHandler):
                         "targetRoot": target_root,
                         "runs": [
                             {
-                                "label": "Python 3.11 + SQLite WAL Cold Scan (--no-cache)",
+                                "label": "Python + SQLite WAL Cold Scan (--no-cache)",
                                 "durationMs": cold["durationMs"],
                                 "cachedHits": cold["cachedHits"],
                                 "indexedFiles": cold["indexedFilesCount"],
                             },
                             {
-                                "label": "Python 3.11 + SQLite WAL Incremental Cache Scan",
+                                "label": "Python + SQLite WAL Incremental Cache Scan",
                                 "durationMs": warm["durationMs"],
                                 "cachedHits": warm["cachedHits"],
                                 "indexedFiles": warm["indexedFilesCount"],
@@ -1885,7 +2657,7 @@ class DiskPulseHandler(BaseHTTPRequestHandler):
 def main() -> None:
     port = int(os.environ.get("PORT", "3000"))
     server = ThreadingHTTPServer(("0.0.0.0", port), DiskPulseHandler)
-    print(f"DiskPulse Pro (Hybrid Swift 6 + Python 3.11) listening on http://0.0.0.0:{port}", flush=True)
+    print(f"DiskPulse Pro (Hybrid Swift 6 + Python 3.11+) listening on http://0.0.0.0:{port}", flush=True)
     server.serve_forever()
 
 
