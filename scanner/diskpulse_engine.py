@@ -22,12 +22,16 @@ import heapq
 import json
 import os
 import pathlib
+import plistlib
 import pwd
 import shutil
 import sqlite3
 import stat
 import sys
+import tarfile
 import time
+import urllib.parse
+import zipfile
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 PROTECTED_SYSTEM_PREFIXES = (
@@ -1657,6 +1661,441 @@ def run_root_scan_pipeline(
         "files": exported_files,
         "skipped": exported_skipped,
         **trash_and_audit,
+    }
+
+
+PREVIEW_SAFE_STREAM_MIMES: Dict[str, Tuple[str, str]] = {
+    # Images
+    "png": ("image", "image/png"),
+    "jpg": ("image", "image/jpeg"),
+    "jpeg": ("image", "image/jpeg"),
+    "gif": ("image", "image/gif"),
+    "webp": ("image", "image/webp"),
+    "bmp": ("image", "image/bmp"),
+    "ico": ("image", "image/x-icon"),
+    "avif": ("image", "image/avif"),
+    "svg": ("image", "image/svg+xml"),
+    # Videos
+    "mp4": ("video", "video/mp4"),
+    "m4v": ("video", "video/mp4"),
+    "mov": ("video", "video/quicktime"),
+    "webm": ("video", "video/webm"),
+    "ogv": ("video", "video/ogg"),
+    # Audio
+    "mp3": ("audio", "audio/mpeg"),
+    "wav": ("audio", "audio/wav"),
+    "m4a": ("audio", "audio/mp4"),
+    "aac": ("audio", "audio/aac"),
+    "ogg": ("audio", "audio/ogg"),
+    "flac": ("audio", "audio/flac"),
+    # PDF
+    "pdf": ("pdf", "application/pdf"),
+}
+
+TEXT_PREVIEW_EXTENSIONS = {
+    "txt", "md", "markdown", "rst", "json", "jsonl", "yaml", "yml", "toml", "ini", "cfg", "conf",
+    "xml", "plist", "html", "htm", "css", "scss", "less", "js", "mjs", "cjs", "jsx", "ts", "tsx",
+    "py", "swift", "rs", "go", "c", "h", "cpp", "hpp", "cc", "m", "mm", "java", "kt", "kts", "rb",
+    "php", "sh", "bash", "zsh", "fish", "sql", "csv", "tsv", "log", "env", "gitignore", "dockerfile",
+    "makefile", "cmake", "gradle", "properties", "lock", "entitlements", "strings", "pbxproj",
+}
+
+ARCHIVE_EXTENSIONS = {"zip", "jar", "whl", "egg", "ipa", "apk", "tar", "tgz", "gz", "bz2", "xz"}
+
+
+def _detect_magic_signature(header: bytes) -> str:
+    if not header:
+        return "Empty file (0 bytes)"
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "PNG Image"
+    if header.startswith(b"\xff\xd8\xff"):
+        return "JPEG Image"
+    if header.startswith(b"GIF87a") or header.startswith(b"GIF89a"):
+        return "GIF Image"
+    if header.startswith(b"RIFF") and len(header) >= 12 and header[8:12] == b"WEBP":
+        return "WebP Image"
+    if header.startswith(b"%PDF-"):
+        return "PDF Document"
+    if header.startswith(b"SQLite format 3\x00"):
+        return "SQLite 3 Database"
+    if header.startswith(b"PK\x03\x04") or header.startswith(b"PK\x05\x06"):
+        return "ZIP / OpenXML / Archive"
+    if header.startswith(b"\x1f\x8b"):
+        return "GZip Compressed Archive"
+    if header.startswith(b"\x7fELF"):
+        return "ELF Executable / Shared Library"
+    if header[:4] in {b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe"}:
+        return "macOS Mach-O Binary / Universal Framework"
+    if header.startswith(b"bplist00"):
+        return "Apple Binary Property List (bplist)"
+    if header.startswith(b"ID3") or header[:2] in {b"\xff\xfb", b"\xff\xf3"}:
+        return "MP3 Audio Stream"
+    if len(header) >= 8 and header[4:8] == b"ftyp":
+        return "ISO Media / MP4 / QuickTime Container"
+    if header.startswith(b"OggS"):
+        return "Ogg Multimedia Container"
+    if header.startswith(b"fLaC"):
+        return "FLAC Lossless Audio"
+    if header.startswith(b"RIFF") and len(header) >= 12 and header[8:12] == b"WAVE":
+        return "WAV PCM Audio"
+    return "Binary Data Stream"
+
+
+def _format_hex_dump(raw: bytes, bytes_per_row: int = 16) -> str:
+    lines: List[str] = []
+    for offset in range(0, len(raw), bytes_per_row):
+        chunk = raw[offset : offset + bytes_per_row]
+        hex_part = " ".join(f"{b:02x}" for b in chunk).ljust(bytes_per_row * 3 - 1)
+        ascii_part = "".join(chr(b) if 32 <= b <= 126 else "." for b in chunk)
+        lines.append(f"{offset:08x}  {hex_part}  |{ascii_part}|")
+    return "\n".join(lines)
+
+
+def _is_blocked_virtual_path(norm_path: str) -> bool:
+    for prefix in ("/proc", "/sys", "/dev"):
+        if norm_path == prefix or norm_path.startswith(prefix + "/"):
+            return True
+    return False
+
+
+def resolve_streamable_file(raw_path: str) -> Tuple[Optional[str], Optional[str], Optional[int], Optional[str]]:
+    """
+    Validate a path for safe inline media/PDF streaming.
+    Returns (norm_path, mime_type, file_size, error_message).
+    """
+    if not raw_path or "\x00" in raw_path or not raw_path.startswith("/"):
+        return None, None, None, "Invalid file path"
+    norm_path = os.path.normpath(raw_path)
+    if _is_blocked_virtual_path(norm_path):
+        return None, None, None, "Virtual system device paths cannot be streamed"
+    if not os.path.lexists(norm_path):
+        return None, None, None, "File not found"
+    try:
+        st = os.lstat(norm_path)
+    except PermissionError:
+        return None, None, None, "Permission denied"
+    except OSError as exc:
+        return None, None, None, str(exc)
+
+    if not stat.S_ISREG(st.st_mode):
+        return None, None, None, "Only regular files can be streamed"
+
+    ext = pathlib.Path(norm_path).suffix.lstrip(".").lower()
+    entry = PREVIEW_SAFE_STREAM_MIMES.get(ext)
+    if not entry:
+        return None, None, None, "File extension is not allowlisted for direct media streaming"
+    _, mime_type = entry
+    return norm_path, mime_type, st.st_size, None
+
+
+def generate_file_preview(raw_path: str) -> Dict[str, Any]:
+    """
+    Build a safe, universal Quick Look preview payload for ANY file, directory, symlink, or .app bundle.
+    Never hangs on special device files, bounds memory usage strictly, and returns structured JSON.
+    """
+    if not raw_path or "\x00" in raw_path or not raw_path.startswith("/"):
+        return {"ok": False, "error": "Invalid absolute file path"}
+
+    norm_path = os.path.normpath(raw_path)
+    if _is_blocked_virtual_path(norm_path):
+        return {"ok": False, "error": "Preview blocked for virtual kernel/device filesystem paths (/dev, /proc, /sys)"}
+
+    if not os.path.lexists(norm_path):
+        return {"ok": False, "error": "File or folder no longer exists on disk"}
+
+    try:
+        st = os.lstat(norm_path)
+    except PermissionError:
+        return {"ok": False, "error": "Permission denied (grant Full Disk Access in macOS System Settings)"}
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)}
+
+    name = os.path.basename(norm_path) or "/"
+    parent_path = os.path.dirname(norm_path.rstrip("/")) or "/"
+    is_symlink = stat.S_ISLNK(st.st_mode)
+    is_dir = stat.S_ISDIR(st.st_mode) and not is_symlink
+    is_reg = stat.S_ISREG(st.st_mode)
+    ext = pathlib.Path(name).suffix.lstrip(".").lower() if not is_dir else ""
+    category = classify_category(norm_path, ext)
+    mtime_iso = datetime.datetime.fromtimestamp(st.st_mtime, tz=datetime.timezone.utc).isoformat()
+    ctime_iso = datetime.datetime.fromtimestamp(st.st_ctime, tz=datetime.timezone.utc).isoformat()
+
+    base_meta: Dict[str, Any] = {
+        "ok": True,
+        "name": name,
+        "path": norm_path,
+        "parentPath": parent_path,
+        "size": effective_file_size(st) if is_reg else st.st_size,
+        "logicalSize": st.st_size,
+        "extension": ext,
+        "category": category,
+        "permissions": format_mode(st.st_mode),
+        "owner": _resolve_owner(st.st_uid),
+        "modifiedAt": mtime_iso,
+        "createdAt": ctime_iso,
+        "isDirectory": is_dir,
+        "isSymlink": is_symlink,
+        "isProtected": is_protected_path(norm_path),
+    }
+
+    # 1. Symlink preview
+    if is_symlink:
+        try:
+            target = os.readlink(norm_path)
+        except OSError:
+            target = "(unreadable target)"
+        return {
+            **base_meta,
+            "previewKind": "symlink",
+            "magicSignature": "POSIX Symbolic Link",
+            "symlinkTarget": target,
+        }
+
+    # 2. macOS .app bundle or Directory preview
+    if is_dir:
+        bundle_info: Dict[str, str] = {}
+        if name.endswith(".app"):
+            plist_path = os.path.join(norm_path, "Contents", "Info.plist")
+            if os.path.isfile(plist_path):
+                try:
+                    with open(plist_path, "rb") as pf:
+                        pl = plistlib.load(pf)
+                    for key, label in (
+                        ("CFBundleDisplayName", "Display Name"),
+                        ("CFBundleName", "Bundle Name"),
+                        ("CFBundleIdentifier", "Bundle ID"),
+                        ("CFBundleShortVersionString", "Version"),
+                        ("CFBundleVersion", "Build"),
+                        ("LSMinimumSystemVersion", "Min macOS"),
+                        ("CFBundleExecutable", "Executable"),
+                    ):
+                        if key in pl:
+                            bundle_info[label] = str(pl[key])
+                except Exception:
+                    pass
+
+        children_preview: List[Dict[str, Any]] = []
+        total_items = 0
+        try:
+            with os.scandir(norm_path) as it:
+                for entry in it:
+                    total_items += 1
+                    if len(children_preview) >= 200:
+                        continue
+                    try:
+                        cst = entry.stat(follow_symlinks=False)
+                        c_is_dir = entry.is_dir(follow_symlinks=False)
+                        children_preview.append(
+                            {
+                                "name": entry.name,
+                                "path": entry.path,
+                                "isDirectory": c_is_dir,
+                                "size": 0 if c_is_dir else effective_file_size(cst),
+                                "permissions": format_mode(cst.st_mode),
+                            }
+                        )
+                    except OSError:
+                        continue
+        except PermissionError:
+            return {
+                **base_meta,
+                "previewKind": "error",
+                "error": "Permission denied while listing directory contents",
+            }
+
+        children_preview.sort(key=lambda c: (not c["isDirectory"], -c["size"], c["name"].lower()))
+        return {
+            **base_meta,
+            "previewKind": "app_bundle" if name.endswith(".app") else "directory",
+            "magicSignature": "macOS Application Bundle (.app)" if name.endswith(".app") else "Directory",
+            "bundleInfo": bundle_info,
+            "totalChildren": total_items,
+            "children": children_preview[:80],
+        }
+
+    if not is_reg:
+        return {
+            **base_meta,
+            "previewKind": "binary",
+            "magicSignature": "Special POSIX File (FIFO / Socket / Device)",
+            "hexDump": "",
+        }
+
+    # Read bounded header + hex sample safely (first 2 KB for hex + magic detection)
+    try:
+        with open(norm_path, "rb") as fh:
+            head_sample = fh.read(2048)
+    except PermissionError:
+        return {**base_meta, "ok": False, "error": "Permission denied reading file"}
+    except OSError as exc:
+        return {**base_meta, "ok": False, "error": str(exc)}
+
+    magic_sig = _detect_magic_signature(head_sample)
+    hex_dump = _format_hex_dump(head_sample)
+    stream_url = "/api/file-stream?path=" + urllib.parse.quote(norm_path, safe="")
+
+    # 3. Media & PDF streamable preview (Image, Video, Audio, PDF)
+    if ext in PREVIEW_SAFE_STREAM_MIMES:
+        kind, mime_type = PREVIEW_SAFE_STREAM_MIMES[ext]
+        # For SVG, also include source text so user can toggle source/image safely
+        extra: Dict[str, Any] = {}
+        if ext == "svg" and st.st_size <= 256 * 1024:
+            try:
+                with open(norm_path, "rb") as fh:
+                    extra["textContent"] = fh.read(200 * 1024).decode("utf-8", errors="replace")
+            except OSError:
+                pass
+        return {
+            **base_meta,
+            "previewKind": kind,
+            "mimeType": mime_type,
+            "streamUrl": stream_url,
+            "magicSignature": magic_sig,
+            "hexDump": hex_dump,
+            **extra,
+        }
+
+    # 4. SQLite 3 database read-only table preview
+    if head_sample.startswith(b"SQLite format 3\x00"):
+        tables: List[Dict[str, Any]] = []
+        try:
+            ro_uri = "file:" + urllib.parse.quote(norm_path) + "?mode=ro"
+            sconn = sqlite3.connect(ro_uri, uri=True, timeout=2.0)
+            sconn.execute("PRAGMA query_only=ON;")
+            tbl_rows = sconn.execute(
+                "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') ORDER BY name LIMIT 40"
+            ).fetchall()
+            for t_name, t_type in tbl_rows:
+                row_cnt = None
+                if t_type == "table":
+                    try:
+                        quoted_name = '"' + str(t_name).replace('"', '""') + '"'
+                        row_cnt = sconn.execute(f"SELECT COUNT(*) FROM {quoted_name}").fetchone()[0]
+                    except sqlite3.Error:
+                        row_cnt = None
+                tables.append({"name": str(t_name), "type": str(t_type), "rowCount": row_cnt})
+            sconn.close()
+        except sqlite3.Error:
+            pass
+        return {
+            **base_meta,
+            "previewKind": "sqlite",
+            "magicSignature": magic_sig,
+            "sqliteTables": tables,
+            "hexDump": hex_dump,
+        }
+
+    # 5. Archive inspection (ZIP / JAR / WHL / TAR / TGZ) without extracting to disk
+    if ext in ARCHIVE_EXTENSIONS or head_sample.startswith(b"PK\x03\x04"):
+        archive_entries: List[Dict[str, Any]] = []
+        total_entries = 0
+        archive_kind = "Archive"
+        try:
+            if zipfile.is_zipfile(norm_path):
+                archive_kind = "ZIP Archive"
+                with zipfile.ZipFile(norm_path, "r") as zf:
+                    infos = zf.infolist()
+                    total_entries = len(infos)
+                    for info in infos[:150]:
+                        archive_entries.append(
+                            {
+                                "name": info.filename,
+                                "size": info.file_size,
+                                "compressedSize": info.compress_size,
+                                "isDirectory": info.is_dir(),
+                            }
+                        )
+            elif tarfile.is_tarfile(norm_path):
+                archive_kind = "TAR Archive"
+                with tarfile.open(norm_path, "r:*") as tf:
+                    for idx, member in enumerate(tf):
+                        total_entries += 1
+                        if idx < 150:
+                            archive_entries.append(
+                                {
+                                    "name": member.name,
+                                    "size": member.size,
+                                    "compressedSize": member.size,
+                                    "isDirectory": member.isdir(),
+                                }
+                            )
+                        if total_entries >= 1000:
+                            break
+        except Exception:
+            archive_entries = []
+
+        if archive_entries:
+            return {
+                **base_meta,
+                "previewKind": "archive",
+                "magicSignature": archive_kind,
+                "totalArchiveEntries": total_entries,
+                "archiveEntries": archive_entries,
+                "hexDump": hex_dump,
+            }
+
+    # 6. Apple Binary Plist (bplist00) decoded safely to formatted JSON/text!
+    if head_sample.startswith(b"bplist00") and st.st_size <= 2 * 1024 * 1024:
+        try:
+            with open(norm_path, "rb") as pf:
+                pl_obj = plistlib.load(pf)
+            pretty = json.dumps(pl_obj, indent=2, default=str)[:120000]
+            return {
+                **base_meta,
+                "previewKind": "text",
+                "language": "plist-json",
+                "magicSignature": "Apple Binary Property List (decoded)",
+                "textContent": pretty,
+                "lineCount": pretty.count("\n") + 1,
+                "truncated": len(pretty) >= 120000,
+                "hexDump": hex_dump,
+            }
+        except Exception:
+            pass
+
+    # 7. Text / Source Code / Logs / JSON / CSV (by known extension OR printable UTF-8 heuristic)
+    is_likely_text = ext in TEXT_PREVIEW_EXTENSIONS or name.lower() in {
+        "makefile", "dockerfile", "license", "readme", "changelog", "procfile", ".bashrc", ".zshrc", ".gitconfig",
+    }
+    if not is_likely_text and head_sample:
+        if b"\x00" not in head_sample:
+            try:
+                decoded_probe = head_sample.decode("utf-8")
+                ctrl_chars = sum(1 for ch in decoded_probe if ord(ch) < 32 and ch not in "\n\r\t")
+                if ctrl_chars / max(1, len(decoded_probe)) < 0.03:
+                    is_likely_text = True
+            except UnicodeDecodeError:
+                is_likely_text = False
+    elif not head_sample:
+        is_likely_text = True
+
+    if is_likely_text:
+        max_text_bytes = 200 * 1024
+        try:
+            with open(norm_path, "rb") as fh:
+                raw_text = fh.read(max_text_bytes)
+            text_str = raw_text.decode("utf-8", errors="replace")
+            truncated = st.st_size > max_text_bytes
+            return {
+                **base_meta,
+                "previewKind": "text",
+                "language": ext or "plaintext",
+                "magicSignature": f"UTF-8 Text ({ext.upper() if ext else 'Plain Text'})",
+                "textContent": text_str,
+                "lineCount": text_str.count("\n") + (1 if text_str else 0),
+                "truncated": truncated,
+                "hexDump": hex_dump,
+            }
+        except OSError as exc:
+            return {**base_meta, "ok": False, "error": str(exc)}
+
+    # 8. Universal Binary Fallback (Magic Signature + Hex & ASCII Dump) — works for ANY file on disk!
+    return {
+        **base_meta,
+        "previewKind": "binary",
+        "magicSignature": magic_sig,
+        "hexDump": hex_dump,
+        "hexSampleBytes": len(head_sample),
     }
 
 

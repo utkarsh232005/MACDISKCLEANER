@@ -17,13 +17,16 @@ import json
 import os
 import pathlib
 import threading
+import urllib.parse
 import zipfile
 from typing import Any, Dict, List
 
 from scanner.diskpulse_engine import (
     empty_trash_bin,
+    generate_file_preview,
     get_trash_and_audit_state,
     move_paths_to_trash,
+    resolve_streamable_file,
     restore_from_trash,
     run_root_scan_pipeline,
 )
@@ -102,7 +105,7 @@ def resolve_target_root(req_root: str) -> str:
 
 
 HTML_PAGE = r"""<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -112,93 +115,118 @@ HTML_PAGE = r"""<!doctype html>
   <meta property="og:description" content="Native macOS-designed Hybrid Swift 6 + Python 3.11+ root-level disk analyzer with detailed storage analytics, SHA-256 duplicate detection, and safe Trash space reclamation." />
   <style>
     /* =====================================================================
-       macOS Native Design System (from macos-design-skill)
-       Independent Light & Dark Palettes — Never directly inverted
+       macOS Native Design System — Blush Rose, Dusty Rose, Sage & Charcoal
+       Exact 5-Color Palette: #F3D7DE · #D88A9C · #AFC3B1 · #F8F4F2 · #2B2B2F
+       Independent Light & Dark Palettes — WCAG AA Contrast Guaranteed
        ===================================================================== */
     :root, [data-theme="light"] {
-      --desktop-bg: radial-gradient(circle at 20% 20%, #e4eaf5 0%, #d8e1f0 45%, #cfd8ea 100%);
-      --bg-primary: #FFFFFF;
-      --bg-secondary: #F5F5F7;
-      --bg-tertiary: #E8E8ED;
-      --bg-elevated: #FFFFFF;
+      --palette-blush: #F3D7DE;
+      --palette-rose: #D88A9C;
+      --palette-sage: #AFC3B1;
+      --palette-alabaster: #F8F4F2;
+      --palette-charcoal: #2B2B2F;
 
-      --sidebar-bg: rgba(246, 246, 246, 0.78);
-      --topbar-bg: rgba(255, 255, 255, 0.82);
-      --panel-bg: rgba(255, 255, 255, 0.90);
-      --floating-bg: rgba(255, 255, 255, 0.86);
+      --desktop-bg: radial-gradient(circle at 18% 18%, #F3D7DE 0%, #F8F4F2 50%, #E4ECE5 100%);
+      --bg-primary: #F8F4F2;
+      --bg-secondary: #EFE8E6;
+      --bg-tertiary: #E5DBDA;
+      --bg-elevated: #FCF9F8;
 
-      --text-primary: #1D1D1F;
-      --text-secondary: #6E6E73;
-      --text-tertiary: #AEAEB2;
+      --sidebar-bg: rgba(243, 215, 222, 0.44);
+      --topbar-bg: rgba(248, 244, 242, 0.86);
+      --panel-bg: rgba(252, 249, 248, 0.94);
+      --floating-bg: rgba(252, 249, 248, 0.90);
 
-      --border: rgba(0, 0, 0, 0.08);
-      --border-strong: rgba(0, 0, 0, 0.14);
+      --text-primary: #2B2B2F;
+      --text-secondary: #5D5A61;
+      --text-tertiary: #87828A;
 
-      --accent: #007AFF;
-      --accent-hover: #0066D6;
-      --accent-soft: rgba(0, 122, 255, 0.12);
+      --border: rgba(43, 43, 47, 0.10);
+      --border-strong: rgba(43, 43, 47, 0.18);
 
-      --sys-green: #34C759;
-      --sys-red: #FF3B30;
-      --sys-red-soft: rgba(255, 59, 48, 0.12);
-      --sys-orange: #FF9500;
-      --sys-yellow: #FFCC00;
-      --sys-purple: #AF52DE;
-      --sys-pink: #FF2D55;
-      --sys-teal: #5AC8FA;
+      --accent: #D88A9C;
+      --accent-hover: #CC788C;
+      --accent-ink: #A45368;
+      --accent-on-solid: #2B2B2F;
+      --accent-soft: rgba(216, 138, 156, 0.18);
+      --nav-active-bg: rgba(216, 138, 156, 0.22);
 
-      --surface-hover: rgba(0, 0, 0, 0.045);
-      --surface-active: rgba(0, 0, 0, 0.08);
+      --sage: #AFC3B1;
+      --sage-soft: rgba(175, 195, 177, 0.28);
 
-      --shadow-card: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05);
-      --shadow-popover: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(0, 0, 0, 0.10);
-      --shadow-modal: 0 0 0 0.5px rgba(0, 0, 0, 0.10), 0 2px 8px rgba(0, 0, 0, 0.08), 0 8px 30px rgba(0, 0, 0, 0.14), 0 24px 60px rgba(0, 0, 0, 0.08);
-      --shadow-window: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 12px 40px rgba(0, 0, 0, 0.16), 0 40px 80px rgba(0, 0, 0, 0.10);
-      --code-bg: #F5F5F7;
-      --code-text: #1D1D1F;
+      --sys-green: #466B4C;
+      --sys-red: #B84B62;
+      --sys-red-soft: rgba(184, 75, 98, 0.14);
+      --sys-orange: #B97A56;
+      --sys-yellow: #C6A469;
+      --sys-purple: #8F6D85;
+      --sys-pink: #D88A9C;
+      --sys-teal: #6F9176;
+
+      --surface-hover: rgba(43, 43, 47, 0.05);
+      --surface-active: rgba(216, 138, 156, 0.18);
+
+      --shadow-card: 0 0 0 0.5px rgba(43, 43, 47, 0.08), 0 1px 3px rgba(43, 43, 47, 0.05);
+      --shadow-popover: 0 0 0 0.5px rgba(43, 43, 47, 0.10), 0 4px 16px rgba(43, 43, 47, 0.10);
+      --shadow-modal: 0 0 0 0.5px rgba(43, 43, 47, 0.12), 0 2px 8px rgba(43, 43, 47, 0.08), 0 8px 30px rgba(43, 43, 47, 0.14), 0 24px 60px rgba(43, 43, 47, 0.08);
+      --shadow-window: 0 0 0 0.5px rgba(43, 43, 47, 0.14), 0 12px 40px rgba(43, 43, 47, 0.14), 0 40px 80px rgba(43, 43, 47, 0.08);
+      --code-bg: #EFE8E6;
+      --code-text: #2B2B2F;
     }
 
     [data-theme="dark"] {
-      --desktop-bg: radial-gradient(circle at 18% 15%, #1c2436 0%, #12151f 52%, #0c0e14 100%);
-      --bg-primary: #1C1C1E;
-      --bg-secondary: #2C2C2E;
-      --bg-tertiary: #3A3A3C;
-      --bg-elevated: #262629;
+      --palette-blush: #F3D7DE;
+      --palette-rose: #D88A9C;
+      --palette-sage: #AFC3B1;
+      --palette-alabaster: #F8F4F2;
+      --palette-charcoal: #2B2B2F;
 
-      --sidebar-bg: rgba(30, 30, 32, 0.78);
-      --topbar-bg: rgba(28, 28, 30, 0.82);
-      --panel-bg: rgba(38, 38, 41, 0.92);
-      --floating-bg: rgba(44, 44, 46, 0.86);
+      --desktop-bg: radial-gradient(circle at 18% 15%, #3B3036 0%, #2B2B2F 54%, #202024 100%);
+      --bg-primary: #2B2B2F;
+      --bg-secondary: #36363C;
+      --bg-tertiary: #44444B;
+      --bg-elevated: #323237;
 
-      --text-primary: #F5F5F7;
-      --text-secondary: #98989D;
-      --text-tertiary: #636366;
+      --sidebar-bg: rgba(36, 35, 40, 0.86);
+      --topbar-bg: rgba(43, 43, 47, 0.86);
+      --panel-bg: rgba(50, 50, 55, 0.94);
+      --floating-bg: rgba(56, 56, 62, 0.90);
 
-      --border: rgba(255, 255, 255, 0.08);
-      --border-strong: rgba(255, 255, 255, 0.16);
+      --text-primary: #F8F4F2;
+      --text-secondary: #C5BFC2;
+      --text-tertiary: #969094;
 
-      --accent: #0A84FF;
-      --accent-hover: #409CFF;
-      --accent-soft: rgba(10, 132, 255, 0.18);
+      --border: rgba(248, 244, 242, 0.10);
+      --border-strong: rgba(243, 215, 222, 0.20);
 
-      --sys-green: #30D158;
-      --sys-red: #FF453A;
-      --sys-red-soft: rgba(255, 69, 58, 0.18);
-      --sys-orange: #FF9F0A;
-      --sys-yellow: #FFD60A;
-      --sys-purple: #BF5AF2;
-      --sys-pink: #FF375F;
-      --sys-teal: #64D2FF;
+      --accent: #D88A9C;
+      --accent-hover: #E29CAD;
+      --accent-ink: #F3D7DE;
+      --accent-on-solid: #2B2B2F;
+      --accent-soft: rgba(216, 138, 156, 0.22);
+      --nav-active-bg: rgba(216, 138, 156, 0.22);
 
-      --surface-hover: rgba(255, 255, 255, 0.06);
-      --surface-active: rgba(255, 255, 255, 0.10);
+      --sage: #AFC3B1;
+      --sage-soft: rgba(175, 195, 177, 0.20);
 
-      --shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.28);
-      --shadow-popover: 0 0 0 0.5px rgba(255, 255, 255, 0.10), 0 6px 20px rgba(0, 0, 0, 0.40);
-      --shadow-modal: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 8px 32px rgba(0, 0, 0, 0.55), 0 24px 60px rgba(0, 0, 0, 0.45);
-      --shadow-window: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 16px 48px rgba(0, 0, 0, 0.52), 0 40px 80px rgba(0, 0, 0, 0.36);
-      --code-bg: #161618;
-      --code-text: #E5E5EA;
+      --sys-green: #AFC3B1;
+      --sys-red: #E57A8F;
+      --sys-red-soft: rgba(229, 122, 143, 0.20);
+      --sys-orange: #E0A882;
+      --sys-yellow: #E6CB94;
+      --sys-purple: #C4A2B8;
+      --sys-pink: #F3D7DE;
+      --sys-teal: #AFC3B1;
+
+      --surface-hover: rgba(243, 215, 222, 0.07);
+      --surface-active: rgba(216, 138, 156, 0.20);
+
+      --shadow-card: 0 0 0 0.5px rgba(243, 215, 222, 0.09), 0 1px 3px rgba(0, 0, 0, 0.26);
+      --shadow-popover: 0 0 0 0.5px rgba(243, 215, 222, 0.12), 0 6px 20px rgba(0, 0, 0, 0.38);
+      --shadow-modal: 0 0 0 0.5px rgba(243, 215, 222, 0.16), 0 8px 32px rgba(0, 0, 0, 0.52), 0 24px 60px rgba(0, 0, 0, 0.42);
+      --shadow-window: 0 0 0 0.5px rgba(243, 215, 222, 0.16), 0 16px 48px rgba(0, 0, 0, 0.48), 0 40px 80px rgba(0, 0, 0, 0.34);
+      --code-bg: #232327;
+      --code-text: #F8F4F2;
     }
 
     :root {
@@ -210,15 +238,22 @@ HTML_PAGE = r"""<!doctype html>
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
+    html, body {
+      height: 100%;
+      overflow: hidden;
+    }
+
     body {
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
       font-size: 13px;
       line-height: 18px;
       background: var(--desktop-bg);
       color: var(--text-primary);
-      min-height: 100vh;
+      height: 100vh;
+      height: 100dvh;
       padding: 14px;
       display: flex;
+      overflow: hidden;
       -webkit-font-smoothing: antialiased;
       transition: background var(--duration-normal) var(--ease-out), color var(--duration-fast) var(--ease-out);
     }
@@ -231,7 +266,9 @@ HTML_PAGE = r"""<!doctype html>
     /* Native macOS Window Container */
     .macos-window {
       width: 100%;
-      min-height: calc(100vh - 28px);
+      height: 100%;
+      max-height: calc(100vh - 28px);
+      max-height: calc(100dvh - 28px);
       border-radius: 10px;
       box-shadow: var(--shadow-window);
       background: var(--bg-primary);
@@ -241,10 +278,14 @@ HTML_PAGE = r"""<!doctype html>
       transition: background var(--duration-normal) var(--ease-out);
     }
 
-    /* Translucent Vibrancy Sidebar (232px) */
+    /* Sticky Translucent Vibrancy Sidebar (232px) */
     aside.sidebar {
       width: 232px;
       flex-shrink: 0;
+      height: 100%;
+      position: sticky;
+      top: 0;
+      align-self: flex-start;
       background: var(--sidebar-bg);
       backdrop-filter: saturate(180%) blur(20px);
       -webkit-backdrop-filter: saturate(180%) blur(20px);
@@ -252,8 +293,16 @@ HTML_PAGE = r"""<!doctype html>
       display: flex;
       flex-direction: column;
       justify-content: space-between;
+      overflow: hidden;
       transition: width var(--duration-normal) var(--ease-out), opacity var(--duration-fast) var(--ease-out);
       user-select: none;
+    }
+    aside.sidebar > div:first-child {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
     }
     aside.sidebar.collapsed {
       width: 0;
@@ -325,8 +374,8 @@ HTML_PAGE = r"""<!doctype html>
     }
     .nav-btn:hover { background: var(--surface-hover); }
     .nav-btn.active {
-      background: var(--surface-active);
-      font-weight: 500;
+      background: var(--nav-active-bg);
+      font-weight: 600;
     }
     .nav-btn-left {
       display: flex;
@@ -344,7 +393,7 @@ HTML_PAGE = r"""<!doctype html>
       stroke-linejoin: round;
       flex-shrink: 0;
     }
-    .nav-btn.active svg { stroke: var(--accent); }
+    .nav-btn.active svg { stroke: var(--accent-ink); }
     .nav-count {
       font-size: 11px;
       color: var(--text-secondary);
@@ -364,7 +413,7 @@ HTML_PAGE = r"""<!doctype html>
     }
     .cap-fill {
       height: 100%;
-      background: var(--accent);
+      background: linear-gradient(90deg, var(--accent) 0%, var(--sage) 100%);
       border-radius: 99px;
       width: 0%;
       transition: width 350ms var(--ease-out);
@@ -374,10 +423,13 @@ HTML_PAGE = r"""<!doctype html>
     .main-column {
       flex: 1;
       min-width: 0;
+      min-height: 0;
+      height: 100%;
       display: flex;
       flex-direction: column;
       background: var(--bg-primary);
       position: relative;
+      overflow: hidden;
     }
 
     /* Top Bar (~50px, translucent vibrancy) */
@@ -478,22 +530,23 @@ HTML_PAGE = r"""<!doctype html>
     .btn:active { transform: scale(0.98); }
     .btn.primary {
       background: var(--accent);
-      color: #FFFFFF;
-      box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 122, 255, 0.25);
+      color: var(--accent-on-solid);
+      font-weight: 600;
+      box-shadow: 0 0 0 0.5px rgba(43, 43, 47, 0.14), 0 1px 3px rgba(216, 138, 156, 0.32);
     }
     .btn.primary:hover { background: var(--accent-hover); }
     .btn.danger {
       background: var(--sys-red);
-      color: #FFFFFF;
-      box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(255, 59, 48, 0.25);
+      color: #F8F4F2;
+      box-shadow: 0 0 0 0.5px rgba(43, 43, 47, 0.14), 0 1px 2px rgba(184, 75, 98, 0.28);
     }
-    .btn.danger:hover { filter: brightness(1.08); }
+    .btn.danger:hover { filter: brightness(1.06); }
     .btn.danger-soft {
       background: var(--sys-red-soft);
       color: var(--sys-red);
-      box-shadow: inset 0 0 0 0.5px rgba(255, 69, 58, 0.28);
+      box-shadow: inset 0 0 0 0.5px rgba(184, 75, 98, 0.30);
     }
-    .btn.danger-soft:hover { background: rgba(255, 69, 58, 0.24); }
+    .btn.danger-soft:hover { background: rgba(184, 75, 98, 0.22); }
     .btn.sm { height: 24px; padding: 0 8px; font-size: 11.5px; }
     .btn:disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
 
@@ -560,9 +613,10 @@ HTML_PAGE = r"""<!doctype html>
       line-height: 15px;
     }
     .btn.primary .kbd {
-      background: rgba(255, 255, 255, 0.20);
-      border-color: rgba(255, 255, 255, 0.28);
-      opacity: 0.92;
+      background: rgba(43, 43, 47, 0.14);
+      border-color: rgba(43, 43, 47, 0.22);
+      color: var(--accent-on-solid);
+      opacity: 0.90;
     }
 
     /* Workspace Scroll Canvas */
@@ -575,7 +629,9 @@ HTML_PAGE = r"""<!doctype html>
     }
     main.content {
       flex: 1;
+      min-height: 0;
       overflow-y: auto;
+      overscroll-behavior: contain;
       padding: 20px 24px 32px;
       display: flex;
       flex-direction: column;
@@ -752,7 +808,7 @@ HTML_PAGE = r"""<!doctype html>
     }
     .tm-block {
       background: var(--accent-soft);
-      border: 0.5px solid rgba(10, 132, 255, 0.35);
+      border: 0.5px solid rgba(216, 138, 156, 0.42);
       border-radius: 8px;
       padding: 10px 12px;
       cursor: pointer;
@@ -765,7 +821,12 @@ HTML_PAGE = r"""<!doctype html>
       text-align: left;
       transition: transform var(--duration-fast) var(--ease-out), background var(--duration-fast);
     }
-    .tm-block:hover { background: rgba(10, 132, 255, 0.25); transform: translateY(-1px); }
+    .tm-block:nth-child(even) {
+      background: var(--sage-soft);
+      border-color: rgba(175, 195, 177, 0.55);
+    }
+    .tm-block:hover { background: rgba(216, 138, 156, 0.30); transform: translateY(-1px); }
+    .tm-block:nth-child(even):hover { background: rgba(175, 195, 177, 0.42); transform: translateY(-1px); }
 
     /* Slide-Out Right File Inspector Panel */
     aside.inspector {
@@ -826,7 +887,7 @@ HTML_PAGE = r"""<!doctype html>
       align-items: flex-start;
       justify-content: center;
       padding-top: 11vh;
-      z-index: 120;
+      z-index: 220;
     }
     .modal-backdrop.open { display: flex; }
     .palette-modal {
@@ -891,6 +952,105 @@ HTML_PAGE = r"""<!doctype html>
       gap: 4px;
     }
 
+    /* Native macOS Quick Look Preview Modal */
+    .ql-modal {
+      width: 820px;
+      max-width: calc(100vw - 36px);
+      max-height: 82vh;
+      background: var(--panel-bg);
+      backdrop-filter: saturate(190%) blur(26px);
+      -webkit-backdrop-filter: saturate(190%) blur(26px);
+      border-radius: 12px;
+      box-shadow: var(--shadow-modal);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      animation: popIn 160ms var(--ease-out);
+    }
+    .ql-head {
+      padding: 13px 16px;
+      border-bottom: 0.5px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .ql-meta-bar {
+      padding: 8px 16px;
+      background: var(--bg-secondary);
+      border-bottom: 0.5px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+    .ql-body {
+      flex: 1;
+      overflow: auto;
+      padding: 16px;
+      min-height: 240px;
+    }
+    .ql-foot {
+      padding: 10px 16px;
+      border-top: 0.5px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+      background: var(--bg-elevated);
+    }
+    .ql-media-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg-secondary);
+      border-radius: 8px;
+      border: 0.5px solid var(--border);
+      padding: 16px;
+      min-height: 300px;
+    }
+    .ql-media-stage img {
+      max-width: 100%;
+      max-height: 52vh;
+      border-radius: 6px;
+      box-shadow: var(--shadow-card);
+      object-fit: contain;
+      cursor: zoom-in;
+      transition: transform 180ms var(--ease-out);
+    }
+    .ql-media-stage img.zoomed {
+      max-height: none;
+      max-width: none;
+      cursor: zoom-out;
+    }
+    .ql-code {
+      background: var(--code-bg);
+      color: var(--code-text);
+      border-radius: 8px;
+      border: 0.5px solid var(--border);
+      padding: 12px 14px;
+      font-family: "SF Mono", "Menlo", "Monaco", ui-monospace, monospace;
+      font-size: 11.5px;
+      line-height: 17px;
+      overflow: auto;
+      max-height: 52vh;
+      white-space: pre;
+      tab-size: 4;
+    }
+    .action-group {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 2px;
+    }
+
     /* Toast */
     .toast {
       position: fixed;
@@ -948,12 +1108,12 @@ HTML_PAGE = r"""<!doctype html>
       height: 38px;
       border-radius: 9px;
       flex-shrink: 0;
-      background: linear-gradient(145deg, #0A84FF 0%, #5E5CE6 100%);
-      box-shadow: 0 2px 8px rgba(10, 132, 255, 0.34), inset 0 0.5px 0 rgba(255, 255, 255, 0.35);
+      background: linear-gradient(145deg, #D88A9C 0%, #AFC3B1 100%);
+      box-shadow: 0 2px 8px rgba(216, 138, 156, 0.34), inset 0 0.5px 0 rgba(248, 244, 242, 0.45);
       display: flex;
       align-items: center;
       justify-content: center;
-      color: #FFFFFF;
+      color: #2B2B2F;
     }
     .mac-notif-body {
       flex: 1;
@@ -1036,7 +1196,7 @@ HTML_PAGE = r"""<!doctype html>
 
     @media (max-width: 1020px) {
       body { padding: 0; }
-      .macos-window { border-radius: 0; min-height: 100vh; }
+      .macos-window { border-radius: 0; height: 100vh; height: 100dvh; max-height: 100dvh; }
       .kpi-grid { grid-template-columns: repeat(2, 1fr); }
       .two-col, .two-col-even, .code-shell { grid-template-columns: 1fr; }
       .mac-search { width: 148px; }
@@ -1387,9 +1547,10 @@ HTML_PAGE = r"""<!doctype html>
           </div>
 
           <div class="floating-action-bar">
-            <button type="button" class="btn sm" id="insp-copy-path">Copy Path</button>
+            <button type="button" class="btn sm primary" id="insp-preview-btn" title="Quick Look Preview (Space)">Preview</button>
+            <button type="button" class="btn sm" id="insp-copy-path">Copy</button>
             <button type="button" class="btn sm" id="insp-open-parent">Reveal</button>
-            <button type="button" class="btn sm danger" id="insp-trash-btn">Move to Trash</button>
+            <button type="button" class="btn sm danger" id="insp-trash-btn">Trash</button>
           </div>
         </aside>
       </div>
@@ -1430,6 +1591,39 @@ HTML_PAGE = r"""<!doctype html>
     </div>
   </div>
 
+  <!-- Native macOS Quick Look File Preview Modal (Space) -->
+  <div class="modal-backdrop" id="preview-backdrop" style="padding-top:6vh;">
+    <div class="ql-modal" role="dialog" aria-label="Quick Look File Preview">
+      <div class="ql-head">
+        <div style="min-width:0;flex:1;">
+          <div id="ql-title" class="section-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Preview</div>
+          <div id="ql-path" class="caption mono" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">/</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          <button type="button" class="btn sm primary" id="ql-tab-content" style="display:none;">Preview</button>
+          <button type="button" class="btn sm" id="ql-tab-hex" style="display:none;">Hex View</button>
+          <button type="button" class="btn sm" id="ql-copy-content" style="display:none;">Copy Text</button>
+          <button type="button" class="icon-btn" id="btn-close-preview" title="Close Quick Look (Esc / Space)" aria-label="Close Preview">
+            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="ql-meta-bar">
+        <span id="ql-meta-left" class="mono">Loading preview…</span>
+        <span id="ql-meta-right" class="mono"></span>
+      </div>
+      <div class="ql-body" id="ql-body"></div>
+      <div class="ql-foot">
+        <span class="caption">Press <span class="kbd">Space</span> or <span class="kbd">Esc</span> to close Quick Look</span>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" class="btn sm" id="ql-btn-copy-path">Copy Path</button>
+          <button type="button" class="btn sm" id="ql-btn-reveal">Reveal in Analyzer</button>
+          <button type="button" class="btn sm danger" id="ql-btn-trash">Move to Trash</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Keyboard Shortcuts Cheat Sheet Modal (⌘/) -->
   <div class="modal-backdrop" id="shortcuts-backdrop">
     <div class="palette-modal" role="dialog" aria-label="Keyboard Shortcuts" style="width:420px;padding:18px;">
@@ -1440,6 +1634,7 @@ HTML_PAGE = r"""<!doctype html>
         </button>
       </div>
       <div class="insp-row"><span>Open Command Palette</span><span class="kbd">⌘K</span></div>
+      <div class="insp-row"><span>Quick Look Preview Selected File</span><span class="kbd">Space</span></div>
       <div class="insp-row"><span>Scan Disk</span><span class="kbd">⌘⇧R</span></div>
       <div class="insp-row"><span>Toggle Sidebar</span><span class="kbd">⌘\</span></div>
       <div class="insp-row"><span>Switch Views (Dashboard → Trash)</span><span class="kbd">⌘1 – ⌘5</span></div>
@@ -1475,18 +1670,18 @@ HTML_PAGE = r"""<!doctype html>
 
   <script>
     const CAT_COLORS = {
-      'Documents': 'var(--sys-red)',
-      'Applications': 'var(--sys-orange)',
-      'Developer': 'var(--sys-yellow)',
-      'Mail & Messages': 'var(--sys-green)',
-      'Caches & Logs': 'var(--sys-purple)',
-      'Downloads': 'var(--accent)',
-      'Photos': 'var(--sys-teal)',
-      'Videos': 'var(--sys-pink)',
-      'Music & Audio': '#5856D6',
-      'Bin (Trash)': '#AEAEB2',
-      'System Data': '#8E8E93',
-      'Other': '#636366'
+      'Documents': '#D88A9C',
+      'Applications': '#AFC3B1',
+      'Developer': '#8F6D85',
+      'Mail & Messages': '#6F9176',
+      'Caches & Logs': '#E6B5C1',
+      'Downloads': '#B86D80',
+      'Photos': '#C4D4C5',
+      'Videos': '#C9957A',
+      'Music & Audio': '#A08998',
+      'Bin (Trash)': '#B4AEB2',
+      'System Data': '#7E7A82',
+      'Other': '#56555D'
     };
 
     const NAV_ORDER = [
@@ -1505,10 +1700,6 @@ HTML_PAGE = r"""<!doctype html>
     let rightCardTab = 'files';
     let pendingConfirmAction = null;
     let toastTimer = null;
-
-    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
-      document.documentElement.setAttribute('data-theme', 'light');
-    }
 
     function fmtBytes(bytes) {
       if (!bytes || bytes <= 0) return '0 B';
@@ -1667,6 +1858,10 @@ HTML_PAGE = r"""<!doctype html>
     }
 
     document.getElementById('btn-close-inspector').addEventListener('click', closeInspector);
+    document.getElementById('insp-preview-btn').addEventListener('click', () => {
+      if (!inspectedFile) return;
+      openFilePreview(inspectedFile.path, inspectedFile.name);
+    });
     document.getElementById('insp-copy-path').addEventListener('click', async () => {
       if (!inspectedFile) return;
       try { await navigator.clipboard.writeText(inspectedFile.path); } catch {}
@@ -1682,6 +1877,283 @@ HTML_PAGE = r"""<!doctype html>
     document.getElementById('insp-trash-btn').addEventListener('click', () => {
       if (!inspectedFile || inspectedFile.isProtected) return;
       requestTrashPaths([inspectedFile.path], inspectedFile.size, 'File Inspector', 'Move "' + inspectedFile.name + '" to Trash?');
+    });
+
+    // =====================================================================
+    // Native macOS Quick Look Universal File Preview Engine
+    // =====================================================================
+    const previewBackdrop = document.getElementById('preview-backdrop');
+    let currentPreviewData = null;
+    let currentPreviewTab = 'content';
+    const EYE_SVG = '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+
+    function closeFilePreview() {
+      previewBackdrop.classList.remove('open');
+      // Stop any playing audio/video immediately when dismissed
+      document.getElementById('ql-body').innerHTML = '';
+      currentPreviewData = null;
+    }
+
+    function renderPreviewBody() {
+      const data = currentPreviewData;
+      const bodyEl = document.getElementById('ql-body');
+      const tabContent = document.getElementById('ql-tab-content');
+      const tabHex = document.getElementById('ql-tab-hex');
+      const copyTextBtn = document.getElementById('ql-copy-content');
+
+      if (!data) return;
+      const hasHex = Boolean(data.hexDump);
+      const isPureBinary = data.previewKind === 'binary';
+      tabContent.style.display = (hasHex && !isPureBinary) ? 'inline-flex' : 'none';
+      tabHex.style.display = (hasHex && !isPureBinary) ? 'inline-flex' : 'none';
+      tabContent.classList.toggle('primary', currentPreviewTab === 'content');
+      tabHex.classList.toggle('primary', currentPreviewTab === 'hex');
+      copyTextBtn.style.display = (data.textContent && currentPreviewTab === 'content') ? 'inline-flex' : 'none';
+
+      bodyEl.innerHTML = '';
+
+      if (!data.ok) {
+        const errBox = document.createElement('div');
+        errBox.className = 'ql-media-stage';
+        errBox.innerHTML = '<div class="section-title err">Unable to Preview File</div><p class="caption" style="margin-top:6px;">' + esc(data.error || 'Access denied or file unavailable') + '</p>';
+        bodyEl.appendChild(errBox);
+        return;
+      }
+
+      if (currentPreviewTab === 'hex' || data.previewKind === 'binary') {
+        const info = document.createElement('div');
+        info.className = 'caption';
+        info.style.marginBottom = '10px';
+        info.textContent = 'Signature: ' + (data.magicSignature || 'Binary Data') + (data.hexDump ? ' · First ' + Math.min(2048, data.size || 0) + ' bytes (Hex + ASCII)' : '');
+        bodyEl.appendChild(info);
+
+        const pre = document.createElement('pre');
+        pre.className = 'ql-code';
+        pre.textContent = data.hexDump || '(Empty or non-readable binary stream)';
+        bodyEl.appendChild(pre);
+        return;
+      }
+
+      if (data.previewKind === 'image') {
+        const stage = document.createElement('div');
+        stage.className = 'ql-media-stage';
+        const img = document.createElement('img');
+        img.src = data.streamUrl;
+        img.alt = data.name;
+        img.title = 'Click to toggle 100% zoom';
+        img.addEventListener('click', () => img.classList.toggle('zoomed'));
+        stage.appendChild(img);
+        const cap = document.createElement('div');
+        cap.className = 'caption mono';
+        cap.style.marginTop = '10px';
+        img.addEventListener('load', () => {
+          cap.textContent = img.naturalWidth + ' × ' + img.naturalHeight + ' px · ' + (data.mimeType || 'Image') + ' · Click image to zoom';
+        });
+        cap.textContent = (data.mimeType || 'Image') + ' · Click image to zoom';
+        stage.appendChild(cap);
+        bodyEl.appendChild(stage);
+        return;
+      }
+
+      if (data.previewKind === 'video') {
+        const stage = document.createElement('div');
+        stage.className = 'ql-media-stage';
+        const vid = document.createElement('video');
+        vid.controls = true;
+        vid.playsInline = true;
+        vid.preload = 'metadata';
+        vid.src = data.streamUrl;
+        vid.style.maxWidth = '100%';
+        vid.style.maxHeight = '52vh';
+        vid.style.borderRadius = '8px';
+        stage.appendChild(vid);
+        bodyEl.appendChild(stage);
+        return;
+      }
+
+      if (data.previewKind === 'audio') {
+        const stage = document.createElement('div');
+        stage.className = 'ql-media-stage';
+        stage.innerHTML = '<div style="font-size:15px;font-weight:600;margin-bottom:4px;">' + esc(data.name) + '</div>' +
+          '<div class="caption mono" style="margin-bottom:16px;">' + esc(data.magicSignature || data.mimeType || 'Audio') + ' · ' + fmtBytes(data.size) + '</div>';
+        const aud = document.createElement('audio');
+        aud.controls = true;
+        aud.preload = 'metadata';
+        aud.src = data.streamUrl;
+        aud.style.width = '100%';
+        aud.style.maxWidth = '480px';
+        stage.appendChild(aud);
+        bodyEl.appendChild(stage);
+        return;
+      }
+
+      if (data.previewKind === 'pdf') {
+        const frame = document.createElement('iframe');
+        frame.src = data.streamUrl;
+        frame.title = 'PDF Preview: ' + data.name;
+        frame.style.width = '100%';
+        frame.style.height = '56vh';
+        frame.style.border = '0.5px solid var(--border)';
+        frame.style.borderRadius = '8px';
+        frame.style.background = '#FFFFFF';
+        bodyEl.appendChild(frame);
+        return;
+      }
+
+      if (data.previewKind === 'text') {
+        const header = document.createElement('div');
+        header.className = 'caption mono';
+        header.style.marginBottom = '8px';
+        header.textContent = (data.magicSignature || 'Text') + ' · ' + (data.lineCount || 0).toLocaleString() + ' lines' +
+          (data.truncated ? ' (showing first 200 KB of ' + fmtBytes(data.size) + ')' : '');
+        bodyEl.appendChild(header);
+
+        const pre = document.createElement('pre');
+        pre.className = 'ql-code';
+        pre.textContent = data.textContent || '(Empty file)';
+        bodyEl.appendChild(pre);
+        return;
+      }
+
+      if (data.previewKind === 'archive') {
+        const entries = data.archiveEntries || [];
+        bodyEl.innerHTML =
+          '<div class="caption mono" style="margin-bottom:8px;">' + esc(data.magicSignature || 'Archive') + ' · ' + (data.totalArchiveEntries || entries.length).toLocaleString() + ' entries (read-only inspection, not extracted)</div>' +
+          '<table><thead><tr><th>Archive Member</th><th class="text-right">Compressed</th><th class="text-right">Uncompressed</th></tr></thead><tbody>' +
+          entries.map(e =>
+            '<tr><td class="mono" style="word-break:break-all;">' + esc(e.name) + '</td>' +
+            '<td class="text-right mono" style="color:var(--text-secondary);">' + fmtBytes(e.compressedSize) + '</td>' +
+            '<td class="text-right mono">' + fmtBytes(e.size) + '</td></tr>'
+          ).join('') +
+          '</tbody></table>';
+        return;
+      }
+
+      if (data.previewKind === 'sqlite') {
+        const tables = data.sqliteTables || [];
+        bodyEl.innerHTML =
+          '<div class="caption mono" style="margin-bottom:8px;">SQLite 3 Database (read-only schema inspection) · ' + tables.length + ' table(s)/view(s)</div>' +
+          (tables.length === 0
+            ? '<div class="caption">No user tables found in this SQLite database. Switch to Hex View to inspect header bytes.</div>'
+            : '<table><thead><tr><th>Object Name</th><th>Type</th><th class="text-right">Rows</th></tr></thead><tbody>' +
+              tables.map(t =>
+                '<tr><td class="mono" style="font-weight:600;">' + esc(t.name) + '</td>' +
+                '<td>' + esc(t.type) + '</td>' +
+                '<td class="text-right mono">' + (t.rowCount == null ? '--' : t.rowCount.toLocaleString()) + '</td></tr>'
+              ).join('') + '</tbody></table>');
+        return;
+      }
+
+      if (data.previewKind === 'symlink') {
+        const box = document.createElement('div');
+        box.className = 'ql-media-stage';
+        box.innerHTML = '<div class="section-title">POSIX Symbolic Link</div>' +
+          '<div class="caption" style="margin-top:8px;">Points to target:</div>' +
+          '<div class="mono" style="margin-top:6px;padding:8px 12px;border-radius:6px;background:var(--bg-elevated);border:0.5px solid var(--border);word-break:break-all;">' + esc(data.symlinkTarget) + '</div>';
+        bodyEl.appendChild(box);
+        return;
+      }
+
+      if (data.previewKind === 'directory' || data.previewKind === 'app_bundle') {
+        let html = '';
+        const bInfo = data.bundleInfo || {};
+        const bKeys = Object.keys(bInfo);
+        if (bKeys.length > 0) {
+          html += '<div style="background:var(--bg-secondary);border-radius:8px;padding:12px 14px;margin-bottom:12px;border:0.5px solid var(--border);">' +
+            '<div style="font-weight:600;margin-bottom:6px;">Application Bundle Info (Info.plist)</div>' +
+            bKeys.map(k => '<div class="insp-row"><span class="insp-key">' + esc(k) + '</span><span class="insp-val mono">' + esc(bInfo[k]) + '</span></div>').join('') +
+          '</div>';
+        }
+        const kids = data.children || [];
+        html += '<div class="caption mono" style="margin-bottom:6px;">Showing ' + kids.length + ' of ' + (data.totalChildren || kids.length).toLocaleString() + ' direct items (click any item to preview)</div>' +
+          '<table><thead><tr><th>Name</th><th>Permissions</th><th class="text-right">Size</th></tr></thead><tbody>' +
+          kids.map((c, idx) =>
+            '<tr class="clickable" data-ql-child="' + idx + '">' +
+              '<td class="mono">' + (c.isDirectory ? '<strong>' + esc(c.name) + '/</strong>' : esc(c.name)) + '</td>' +
+              '<td class="mono" style="color:var(--text-secondary);">' + esc(c.permissions) + '</td>' +
+              '<td class="text-right mono">' + (c.isDirectory ? 'Folder' : fmtBytes(c.size)) + '</td>' +
+            '</tr>'
+          ).join('') + '</tbody></table>';
+        bodyEl.innerHTML = html;
+        bodyEl.querySelectorAll('[data-ql-child]').forEach(tr => {
+          tr.addEventListener('click', () => {
+            const c = kids[Number(tr.dataset.qlChild)];
+            openFilePreview(c.path, c.name);
+          });
+        });
+      }
+    }
+
+    async function openFilePreview(filePath, displayName) {
+      if (!filePath) return;
+      currentPreviewData = null;
+      currentPreviewTab = 'content';
+      document.getElementById('ql-title').textContent = displayName || filePath.split('/').pop() || '/';
+      document.getElementById('ql-path').textContent = filePath;
+      document.getElementById('ql-meta-left').textContent = 'Reading file safely…';
+      document.getElementById('ql-meta-right').textContent = '';
+      document.getElementById('ql-tab-content').style.display = 'none';
+      document.getElementById('ql-tab-hex').style.display = 'none';
+      document.getElementById('ql-copy-content').style.display = 'none';
+      document.getElementById('ql-body').innerHTML = '<div class="ql-media-stage"><div class="caption">Loading Quick Look preview…</div></div>';
+      previewBackdrop.classList.add('open');
+
+      try {
+        const res = await fetch('/api/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: filePath })
+        });
+        const data = await res.json();
+        currentPreviewData = data;
+        document.getElementById('ql-title').textContent = data.name || displayName || 'Preview';
+        document.getElementById('ql-path').textContent = data.path || filePath;
+        document.getElementById('ql-meta-left').textContent =
+          (data.magicSignature || data.category || 'File') + ' · ' + fmtBytes(data.size || 0);
+        document.getElementById('ql-meta-right').textContent =
+          (data.permissions || '') + (data.owner ? (' · ' + data.owner) : '') +
+          (data.modifiedAt ? (' · ' + data.modifiedAt.slice(0, 19).replace('T', ' ')) : '');
+
+        const trashBtn = document.getElementById('ql-btn-trash');
+        trashBtn.disabled = Boolean(data.isProtected || !data.ok);
+        trashBtn.title = data.isProtected ? 'Protected macOS system path cannot be deleted' : 'Move safely to Trash';
+        renderPreviewBody();
+      } catch (err) {
+        currentPreviewData = { ok: false, error: err.message };
+        renderPreviewBody();
+      }
+    }
+
+    document.getElementById('btn-close-preview').addEventListener('click', closeFilePreview);
+    previewBackdrop.addEventListener('click', e => { if (e.target === previewBackdrop) closeFilePreview(); });
+    document.getElementById('ql-tab-content').addEventListener('click', () => { currentPreviewTab = 'content'; renderPreviewBody(); });
+    document.getElementById('ql-tab-hex').addEventListener('click', () => { currentPreviewTab = 'hex'; renderPreviewBody(); });
+    document.getElementById('ql-copy-content').addEventListener('click', async () => {
+      if (!currentPreviewData?.textContent) return;
+      try { await navigator.clipboard.writeText(currentPreviewData.textContent); } catch {}
+      showToast('File preview text copied to clipboard');
+    });
+    document.getElementById('ql-btn-copy-path').addEventListener('click', async () => {
+      if (!currentPreviewData?.path) return;
+      try { await navigator.clipboard.writeText(currentPreviewData.path); } catch {}
+      showToast('Path copied to clipboard');
+    });
+    document.getElementById('ql-btn-reveal').addEventListener('click', () => {
+      if (!currentPreviewData?.path) return;
+      const targetDir = currentPreviewData.isDirectory ? currentPreviewData.path : (currentPreviewData.parentPath || '/');
+      closeFilePreview();
+      activeCategoryFilter = null;
+      currentDir = targetDir;
+      switchView('analyzer', 'Disk Analyzer');
+      renderAnalyzer();
+    });
+    document.getElementById('ql-btn-trash').addEventListener('click', () => {
+      if (!currentPreviewData?.path || currentPreviewData.isProtected) return;
+      const p = currentPreviewData.path;
+      const sz = currentPreviewData.size || 0;
+      const nm = currentPreviewData.name || p;
+      closeFilePreview();
+      requestTrashPaths([p], sz, 'Quick Look Preview', 'Move "' + nm + '" to Trash?');
     });
 
     // Sidebar Toggle & Theme Switch
@@ -1734,10 +2206,20 @@ HTML_PAGE = r"""<!doctype html>
             '<td class="mono" style="max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">' + esc(a.name) + '</td>' +
             '<td>Applications</td>' +
             '<td class="text-right mono">' + fmtBytes(a.size) + '</td>' +
-            '<td class="text-right"><button type="button" class="icon-btn danger" data-trash-app="' + idx + '" title="Move Application to Trash">' +
-              '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button></td>' +
+            '<td class="text-right"><span class="action-group">' +
+              '<button type="button" class="icon-btn" data-prev-app="' + idx + '" title="Preview ' + esc(a.name) + '" aria-label="Preview ' + esc(a.name) + '">' + EYE_SVG + '</button>' +
+              '<button type="button" class="icon-btn danger" data-trash-app="' + idx + '" title="Move Application to Trash" aria-label="Trash ' + esc(a.name) + '">' +
+                '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>' +
+            '</span></td>' +
           '</tr>'
         ).join('');
+        body.querySelectorAll('[data-prev-app]').forEach(btn => {
+          btn.addEventListener('click', e => {
+            e.stopPropagation();
+            const a = topApps[Number(btn.dataset.prevApp)];
+            openFilePreview(a.path, a.name);
+          });
+        });
         body.querySelectorAll('[data-trash-app]').forEach(btn => {
           btn.addEventListener('click', e => {
             e.stopPropagation();
@@ -1757,7 +2239,7 @@ HTML_PAGE = r"""<!doctype html>
         });
       } else {
         document.getElementById('dash-right-title').textContent = 'Largest Individual Files';
-        document.getElementById('dash-right-sub').textContent = 'Click a row to inspect, or click Trash to safely remove';
+        document.getElementById('dash-right-sub').textContent = 'Click a row to inspect, eye icon to Quick Look preview, or Trash to remove';
         const largest = (scanData.files || []).filter(f => !f.isDirectory).slice(0, 10);
         if (largest.length === 0) {
           body.innerHTML = '<tr><td colspan="4" class="caption">No indexed files found yet.</td></tr>';
@@ -1768,10 +2250,20 @@ HTML_PAGE = r"""<!doctype html>
             '<td class="mono" style="max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + esc(f.path) + '">' + esc(f.name) + '</td>' +
             '<td>' + esc(f.category) + '</td>' +
             '<td class="text-right mono">' + fmtBytes(f.size) + '</td>' +
-            '<td class="text-right"><button type="button" class="icon-btn danger" data-trash-lg="' + idx + '" ' + (f.isProtected ? 'disabled title="SIP Protected"' : 'title="Move to Trash"') + '>' +
-              '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button></td>' +
+            '<td class="text-right"><span class="action-group">' +
+              '<button type="button" class="icon-btn" data-prev-lg="' + idx + '" title="Preview ' + esc(f.name) + '" aria-label="Preview ' + esc(f.name) + '">' + EYE_SVG + '</button>' +
+              '<button type="button" class="icon-btn danger" data-trash-lg="' + idx + '" ' + (f.isProtected ? 'disabled title="SIP Protected"' : 'title="Move to Trash"') + ' aria-label="Trash ' + esc(f.name) + '">' +
+                '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>' +
+            '</span></td>' +
           '</tr>'
         ).join('');
+        body.querySelectorAll('[data-prev-lg]').forEach(btn => {
+          btn.addEventListener('click', e => {
+            e.stopPropagation();
+            const f = largest[Number(btn.dataset.prevLg)];
+            openFilePreview(f.path, f.name);
+          });
+        });
         body.querySelectorAll('[data-trash-lg]').forEach(btn => {
           btn.addEventListener('click', e => {
             e.stopPropagation();
@@ -1897,10 +2389,20 @@ HTML_PAGE = r"""<!doctype html>
             '<td class="mono" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + esc(dir.path) + '"><strong>' + esc(dir.name) + '/</strong><div class="caption" style="margin:0;overflow:hidden;text-overflow:ellipsis;">' + esc(dir.parentPath) + '</div></td>' +
             '<td class="text-right mono" style="color:var(--text-secondary);">' + (dir.itemCount || 0).toLocaleString() + '</td>' +
             '<td class="text-right mono" style="font-weight:600;">' + fmtBytes(dir.size) + '</td>' +
-            '<td class="text-right"><button type="button" class="icon-btn danger" data-trash-dir="' + idx + '" ' + (dir.isProtected ? 'disabled title="Protected Directory"' : 'title="Move Folder to Trash"') + '>' +
-              '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button></td>' +
+            '<td class="text-right"><span class="action-group">' +
+              '<button type="button" class="icon-btn" data-prev-dir="' + idx + '" title="Preview ' + esc(dir.name) + '/" aria-label="Preview ' + esc(dir.name) + '">' + EYE_SVG + '</button>' +
+              '<button type="button" class="icon-btn danger" data-trash-dir="' + idx + '" ' + (dir.isProtected ? 'disabled title="Protected Directory"' : 'title="Move Folder to Trash"') + ' aria-label="Trash ' + esc(dir.name) + '">' +
+                '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>' +
+            '</span></td>' +
           '</tr>'
         ).join('');
+        dirBody.querySelectorAll('[data-prev-dir]').forEach(btn => {
+          btn.addEventListener('click', e => {
+            e.stopPropagation();
+            const dir = topDirs[Number(btn.dataset.prevDir)];
+            openFilePreview(dir.path, dir.name + '/');
+          });
+        });
         dirBody.querySelectorAll('[data-trash-dir]').forEach(btn => {
           btn.addEventListener('click', e => {
             e.stopPropagation();
@@ -2020,8 +2522,11 @@ HTML_PAGE = r"""<!doctype html>
           '<td>' + esc(item.category) + '</td>' +
           '<td class="mono" style="color:var(--text-secondary);">' + esc(item.permissions) + '</td>' +
           '<td class="text-right mono" style="font-weight:600;">' + fmtBytes(item.size) + '</td>' +
-          '<td class="text-right"><button type="button" class="icon-btn danger" data-an-trash="' + idx + '" ' + (item.isProtected ? 'disabled title="SIP Protected"' : 'title="Move to Trash"') + '>' +
-            '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button></td>' +
+          '<td class="text-right"><span class="action-group">' +
+            '<button type="button" class="icon-btn" data-an-prev="' + idx + '" title="Preview ' + esc(item.name) + '" aria-label="Preview ' + esc(item.name) + '">' + EYE_SVG + '</button>' +
+            '<button type="button" class="icon-btn danger" data-an-trash="' + idx + '" ' + (item.isProtected ? 'disabled title="SIP Protected"' : 'title="Move to Trash"') + ' aria-label="Trash ' + esc(item.name) + '">' +
+              '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>' +
+          '</span></td>' +
         '</tr>';
       }).join('');
 
@@ -2033,6 +2538,14 @@ HTML_PAGE = r"""<!doctype html>
           else selectedPaths.delete(item.path);
           cb.closest('tr').classList.toggle('selected', cb.checked);
           updateSelectedTrashButton(listSlice);
+        });
+      });
+
+      bodyEl.querySelectorAll('[data-an-prev]').forEach(btn => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          const item = listSlice[Number(btn.dataset.anPrev)];
+          openFilePreview(item.path, item.name);
         });
       });
 
@@ -2100,9 +2613,12 @@ HTML_PAGE = r"""<!doctype html>
           '</div>' +
           '<div style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">' +
             g.files.map((f, fi) =>
-              '<div class="mono" data-dup="' + gi + ':' + fi + '" style="cursor:pointer;font-size:11.5px;padding:4px 6px;border-radius:4px;display:flex;justify-content:space-between;gap:8px;color:' + (fi === 0 ? 'var(--sys-green)' : 'var(--text-secondary)') + ';">' +
-                '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">[' + (fi === 0 ? 'KEEP NEWEST' : 'DUPLICATE') + '] ' + esc(f.path) + '</span>' +
-                '<span style="flex-shrink:0;">' + fmtBytes(f.size) + '</span>' +
+              '<div class="mono" data-dup="' + gi + ':' + fi + '" style="cursor:pointer;font-size:11.5px;padding:4px 6px;border-radius:4px;display:flex;align-items:center;justify-content:space-between;gap:8px;color:' + (fi === 0 ? 'var(--sys-green)' : 'var(--text-secondary)') + ';">' +
+                '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">[' + (fi === 0 ? 'KEEP NEWEST' : 'DUPLICATE') + '] ' + esc(f.path) + '</span>' +
+                '<span style="display:inline-flex;align-items:center;gap:8px;flex-shrink:0;">' +
+                  '<span>' + fmtBytes(f.size) + '</span>' +
+                  '<button type="button" class="btn sm" data-dup-prev="' + gi + ':' + fi + '" title="Quick Look Preview">Preview</button>' +
+                '</span>' +
               '</div>'
             ).join('') +
           '</div>' +
@@ -2114,6 +2630,15 @@ HTML_PAGE = r"""<!doctype html>
           const g = groups[Number(btn.dataset.dupClean)];
           const extras = (g.files || []).slice(1).filter(f => !f.isProtected);
           requestTrashPaths(extras.map(f => f.path), g.reclaimableBytes, 'Duplicate Cluster Cleanup', 'Keep Newest & Trash ' + extras.length + ' Duplicate(s)?');
+        });
+      });
+
+      container.querySelectorAll('[data-dup-prev]').forEach(btn => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          const [gi, fi] = btn.dataset.dupPrev.split(':').map(Number);
+          const f = groups[gi].files[fi];
+          openFilePreview(f.path, f.name);
         });
       });
 
@@ -2365,13 +2890,29 @@ HTML_PAGE = r"""<!doctype html>
 
     document.addEventListener('keydown', e => {
       const mod = e.metaKey || e.ctrlKey;
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
       if (e.key === 'Escape') {
-        if (paletteBackdrop.classList.contains('open') || shortcutsBackdrop.classList.contains('open') || confirmBackdrop.classList.contains('open')) {
+        if (previewBackdrop.classList.contains('open')) {
+          closeFilePreview();
+        } else if (paletteBackdrop.classList.contains('open') || shortcutsBackdrop.classList.contains('open') || confirmBackdrop.classList.contains('open')) {
           closeModals();
         } else {
           closeInspector();
         }
         return;
+      }
+      if (e.key === ' ' && !isTyping && !mod) {
+        if (previewBackdrop.classList.contains('open')) {
+          e.preventDefault();
+          closeFilePreview();
+          return;
+        } else if (inspectedFile && !paletteBackdrop.classList.contains('open') && !confirmBackdrop.classList.contains('open')) {
+          e.preventDefault();
+          openFilePreview(inspectedFile.path, inspectedFile.name);
+          return;
+        }
       }
       if (mod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -2481,6 +3022,71 @@ class DiskPulseHandler(BaseHTTPRequestHandler):
             self._send_json(state)
             return
 
+        if self.path.startswith("/api/file-stream"):
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+            req_path = (qs.get("path") or [""])[0]
+            norm_path, mime_type, file_size, err = resolve_streamable_file(req_path)
+            if err or not norm_path or not mime_type or file_size is None:
+                self._send_json({"error": err or "Cannot stream file"}, status=400 if err != "File not found" else 404)
+                return
+
+            range_header = self.headers.get("Range")
+            start_byte = 0
+            end_byte = max(0, file_size - 1)
+            status_code = 200
+
+            if range_header and range_header.startswith("bytes=") and file_size > 0:
+                try:
+                    spec = range_header.split("=", 1)[1].split(",")[0].strip()
+                    s_str, e_str = spec.split("-", 1)
+                    if s_str:
+                        start_byte = max(0, int(s_str))
+                        end_byte = min(file_size - 1, int(e_str)) if e_str else (file_size - 1)
+                    elif e_str:
+                        suffix_len = int(e_str)
+                        start_byte = max(0, file_size - suffix_len)
+                        end_byte = file_size - 1
+                    if start_byte > end_byte or start_byte >= file_size:
+                        self.send_response(416)
+                        self.send_header("Content-Range", f"bytes */{file_size}")
+                        self.end_headers()
+                        return
+                    status_code = 206
+                except ValueError:
+                    start_byte = 0
+                    end_byte = max(0, file_size - 1)
+                    status_code = 200
+
+            content_len = (end_byte - start_byte + 1) if file_size > 0 else 0
+            try:
+                with open(norm_path, "rb") as fh:
+                    fh.seek(start_byte)
+                    self.send_response(status_code)
+                    self.send_header("Content-Type", mime_type)
+                    self.send_header("Content-Disposition", "inline")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Accept-Ranges", "bytes")
+                    if mime_type == "image/svg+xml":
+                        self.send_header("Content-Security-Policy", "sandbox")
+                    if status_code == 206:
+                        self.send_header("Content-Range", f"bytes {start_byte}-{end_byte}/{file_size}")
+                    self.send_header("Content-Length", str(content_len))
+                    self.end_headers()
+                    remaining = content_len
+                    while remaining > 0:
+                        chunk = fh.read(min(262144, remaining))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except OSError as exc:
+                self._send_json({"error": str(exc)}, status=500)
+            return
+
         if self.path == "/api/download-bundle":
             zip_bytes = build_zip_bundle()
             self.send_response(200)
@@ -2498,6 +3104,13 @@ class DiskPulseHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         try:
+            if self.path == "/api/preview":
+                body = self._read_json_body()
+                req_path = str(body.get("path", "")).strip()
+                res = generate_file_preview(req_path)
+                self._send_json(res, status=200 if res.get("ok") else 400)
+                return
+
             if self.path == "/api/scan":
                 body = self._read_json_body()
                 req_root = str(body.get("rootPath", "/"))

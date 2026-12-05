@@ -1,13 +1,18 @@
 import os
 import pathlib
+import plistlib
+import sqlite3
 import tempfile
 import unittest
+import zipfile
 
 from scanner.diskpulse_engine import (
     classify_category,
     empty_trash_bin,
+    generate_file_preview,
     is_protected_path,
     move_paths_to_trash,
+    resolve_streamable_file,
     restore_from_trash,
     run_root_scan_pipeline,
 )
@@ -212,6 +217,87 @@ class DiskPulsePythonEngineTests(unittest.TestCase):
             top_dirs = {d["path"]: d["size"] for d in res["topDirectories"]}
             self.assertEqual(top_dirs.get(str(root / "Documents")), expected_docs)
             self.assertEqual(top_dirs.get(str(caches_dir)), expected_caches)
+
+    def test_universal_file_preview_and_stream_safety(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+
+            # 1. Text / Source code file preview
+            py_file = root / "hello.py"
+            py_file.write_text("def greet():\n    return 'DiskPulse'\n", encoding="utf-8")
+            p_text = generate_file_preview(str(py_file))
+            self.assertTrue(p_text["ok"])
+            self.assertEqual(p_text["previewKind"], "text")
+            self.assertIn("DiskPulse", p_text["textContent"])
+            self.assertEqual(p_text["lineCount"], 3)
+
+            # 2. Image file preview + allowlisted stream check
+            png_file = root / "sample.png"
+            png_file.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+            p_img = generate_file_preview(str(png_file))
+            self.assertTrue(p_img["ok"])
+            self.assertEqual(p_img["previewKind"], "image")
+            self.assertEqual(p_img["mimeType"], "image/png")
+            s_path, s_mime, s_size, s_err = resolve_streamable_file(str(png_file))
+            self.assertIsNone(s_err)
+            self.assertEqual(s_mime, "image/png")
+            self.assertEqual(s_size, 40)
+
+            # Non-allowlisted HTML file MUST be rejected for direct streaming (prevents inline XSS)
+            html_file = root / "evil.html"
+            html_file.write_text("<script>alert(1)</script>", encoding="utf-8")
+            _, _, _, html_err = resolve_streamable_file(str(html_file))
+            self.assertIsNotNone(html_err)
+            # Yet JSON preview safely returns it as plain text content
+            p_html = generate_file_preview(str(html_file))
+            self.assertEqual(p_html["previewKind"], "text")
+
+            # 3. ZIP archive read-only inspection
+            zip_file = root / "bundle.zip"
+            with zipfile.ZipFile(zip_file, "w") as zf:
+                zf.writestr("notes/readme.txt", "archive body")
+            p_zip = generate_file_preview(str(zip_file))
+            self.assertTrue(p_zip["ok"])
+            self.assertEqual(p_zip["previewKind"], "archive")
+            self.assertEqual(p_zip["archiveEntries"][0]["name"], "notes/readme.txt")
+
+            # 4. SQLite read-only schema preview
+            db_file = root / "records.sqlite"
+            sc = sqlite3.connect(str(db_file))
+            sc.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT)")
+            sc.execute("INSERT INTO items (label) VALUES ('alpha'), ('beta')")
+            sc.commit()
+            sc.close()
+            p_db = generate_file_preview(str(db_file))
+            self.assertTrue(p_db["ok"])
+            self.assertEqual(p_db["previewKind"], "sqlite")
+            self.assertEqual(p_db["sqliteTables"][0]["name"], "items")
+            self.assertEqual(p_db["sqliteTables"][0]["rowCount"], 2)
+
+            # 5. Arbitrary binary file -> Magic signature + Hex/ASCII dump
+            bin_file = root / "mystery.bin"
+            bin_file.write_bytes(b"\x7fELF\x02\x01\x01\x00" + b"\xde\xad\xbe\xef" * 8)
+            p_bin = generate_file_preview(str(bin_file))
+            self.assertTrue(p_bin["ok"])
+            self.assertEqual(p_bin["previewKind"], "binary")
+            self.assertIn("ELF", p_bin["magicSignature"])
+            self.assertIn("7f 45 4c 46", p_bin["hexDump"])
+
+            # 6. macOS .app bundle Info.plist preview
+            app_dir = root / "SampleApp.app" / "Contents"
+            app_dir.mkdir(parents=True)
+            with open(app_dir / "Info.plist", "wb") as pf:
+                plistlib.dump({"CFBundleName": "SampleApp", "CFBundleShortVersionString": "2.4.1"}, pf)
+            p_app = generate_file_preview(str(root / "SampleApp.app"))
+            self.assertTrue(p_app["ok"])
+            self.assertEqual(p_app["previewKind"], "app_bundle")
+            self.assertEqual(p_app["bundleInfo"]["Version"], "2.4.1")
+
+            # 7. Safety block on virtual device paths (/dev/zero) & relative paths
+            p_dev = generate_file_preview("/dev/null")
+            self.assertFalse(p_dev["ok"])
+            p_rel = generate_file_preview("relative/file.txt")
+            self.assertFalse(p_rel["ok"])
 
 
 if __name__ == "__main__":

@@ -1,6 +1,14 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum DiskPulsePalette {
+    static let blushRose = Color(red: 0xF3 / 255.0, green: 0xD7 / 255.0, blue: 0xDE / 255.0)     // #F3D7DE
+    static let dustyRose = Color(red: 0xD8 / 255.0, green: 0x8A / 255.0, blue: 0x9C / 255.0)     // #D88A9C
+    static let mutedSage = Color(red: 0xAF / 255.0, green: 0xC3 / 255.0, blue: 0xB1 / 255.0)     // #AFC3B1
+    static let warmAlabaster = Color(red: 0xF8 / 255.0, green: 0xF4 / 255.0, blue: 0xF2 / 255.0) // #F8F4F2
+    static let deepCharcoal = Color(red: 0x2B / 255.0, green: 0x2B / 255.0, blue: 0x2F / 255.0)  // #2B2B2F
+}
+
 @main
 struct DiskPulseProApp: App {
     @State private var viewModel = DiskPulseViewModel()
@@ -8,6 +16,7 @@ struct DiskPulseProApp: App {
     var body: some Scene {
         WindowGroup("DiskPulse Pro") {
             MainContentView(viewModel: viewModel)
+                .tint(DiskPulsePalette.dustyRose)
                 .frame(minWidth: 1120, minHeight: 720)
         }
         .windowStyle(.titleBar)
