@@ -1,0 +1,532 @@
+utkarshpatrikar@utkarshs-MacBook-Air diskpulse-pro-—-macos-storage-&-disk-analyzer % ./start.sh 
+Starting DiskPulse Pro web companion at http://localhost:3000 ...
+/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py:1363: SyntaxWarning: invalid escape sequence '\)'
+  // Sidebar Toggle (⌘\)
+DiskPulse Pro (Hybrid Swift 6 + Python 3.11) listening on http://0.0.0.0:3000
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 51704)
+Traceback (most recent call last):
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 436, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 424, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 1822, in do_POST
+    result = run_root_scan_pipeline(
+        root_path=target_root,
+    ...<4 lines>...
+        use_incremental_cache=incremental,
+    )
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/scanner/diskpulse_engine.py", line 314, in run_root_scan_pipeline
+    conn = init_sqlite_db(db_path)
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/scanner/diskpulse_engine.py", line 148, in init_sqlite_db
+    conn.execute("PRAGMA journal_mode=WAL;")
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.DatabaseError: database disk image is malformed
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 51705)
+Traceback (most recent call last):
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 436, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 424, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 1822, in do_POST
+    result = run_root_scan_pipeline(
+        root_path=target_root,
+    ...<4 lines>...
+        use_incremental_cache=incremental,
+    )
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/scanner/diskpulse_engine.py", line 314, in run_root_scan_pipeline
+    conn = init_sqlite_db(db_path)
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/scanner/diskpulse_engine.py", line 148, in init_sqlite_db
+    conn.execute("PRAGMA journal_mode=WAL;")
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.DatabaseError: database disk image is malformed
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 51720)
+Traceback (most recent call last):
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 436, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 424, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 1822, in do_POST
+    result = run_root_scan_pipeline(
+        root_path=target_root,
+    ...<4 lines>...
+        use_incremental_cache=incremental,
+    )
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/scanner/diskpulse_engine.py", line 314, in run_root_scan_pipeline
+    conn = init_sqlite_db(db_path)
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/scanner/diskpulse_engine.py", line 148, in init_sqlite_db
+    conn.execute("PRAGMA journal_mode=WAL;")
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.DatabaseError: database disk image is malformed
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 51726)
+Traceback (most recent call last):
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 436, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 424, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 1822, in do_POST
+    result = run_root_scan_pipeline(
+        root_path=target_root,
+    ...<4 lines>...
+        use_incremental_cache=incremental,
+    )
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/scanner/diskpulse_engine.py", line 314, in run_root_scan_pipeline
+    }
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/scanner/diskpulse_engine.py", line 148, in init_sqlite_db
+    conn.execute("PRAGMA busy_timeout=30000;")
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.DatabaseError: database disk image is malformed
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 51729)
+Traceback (most recent call last):
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 436, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 424, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 1822, in do_POST
+    result = run_root_scan_pipeline(
+        root_path=target_root,
+    ...<4 lines>...
+        use_incremental_cache=incremental,
+    )
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/scanner/diskpulse_engine.py", line 314, in run_root_scan_pipeline
+    }
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/scanner/diskpulse_engine.py", line 148, in init_sqlite_db
+    conn.execute("PRAGMA busy_timeout=30000;")
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.DatabaseError: database disk image is malformed
+----------------------------------------
+^CTraceback (most recent call last):
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 1890, in <module>
+    main()
+    ~~~~^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 1886, in main
+    server.serve_forever()
+    ~~~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 235, in serve_forever
+    ready = selector.select(poll_interval)
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/selectors.py", line 398, in select
+    fd_event_list = self._selector.poll(timeout)
+KeyboardInterrupt
+
+utkarshpatrikar@utkarshs-MacBook-Air diskpulse-pro-—-macos-storage-&-disk-analyzer % ./start.sh
+Starting DiskPulse Pro web companion at http://localhost:3000 ...
+/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py:1363: SyntaxWarning: invalid escape sequence '\)'
+  // Sidebar Toggle (⌘\)
+DiskPulse Pro (Hybrid Swift 6 + Python 3.11) listening on http://0.0.0.0:3000
+^CTraceback (most recent call last):
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 1890, in <module>
+    main()
+    ~~~~^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 1886, in main
+    server.serve_forever()
+    ~~~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 235, in serve_forever
+    ready = selector.select(poll_interval)
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/selectors.py", line 398, in select
+    fd_event_list = self._selector.poll(timeout)
+KeyboardInterrupt
+
+utkarshpatrikar@utkarshs-MacBook-Air diskpulse-pro-—-macos-storage-&-disk-analyzer % git remote add origin https://github.com/utkarsh232005/MACDISKCLEANER.git
+fatal: not a git repository (or any of the parent directories): .git
+utkarshpatrikar@utkarshs-MacBook-Air diskpulse-pro-—-macos-storage-&-disk-analyzer % git fetch
+remote: Enumerating objects: 5, done.
+remote: Counting objects: 100% (5/5), done.
+remote: Compressing objects: 100% (3/3), done.
+remote: Total 3 (delta 2), reused 0 (delta 0), pack-reused 0 (from 0)
+Unpacking objects: 100% (3/3), 306 bytes | 61.00 KiB/s, done.
+From https://github.com/utkarsh232005/MACDISKCLEANER
+   9be0077..194416b  main       -> origin/main
+utkarshpatrikar@utkarshs-MacBook-Air diskpulse-pro-—-macos-storage-&-disk-analyzer % git pull
+Updating a9850e6..194416b
+Fast-forward
+ .gitignore                                |    1 +
+ app_server.py                             | 1234 ++++++++++++++++++++++++++++++++++++++++++++++++------------
+ public/assets/aistudio/image_397a21b8.png |  Bin 0 -> 353931 bytes
+ public/assets/aistudio/image_6dbc1905.png |  Bin 0 -> 322740 bytes
+ scanner/diskpulse_engine.py               | 1197 ++++++++++++++++++++++++++++++++++++++++------------------
+ tests/test_diskpulse_engine.py            |   76 +++-
+ 6 files changed, 1911 insertions(+), 597 deletions(-)
+ create mode 100644 public/assets/aistudio/image_397a21b8.png
+ create mode 100644 public/assets/aistudio/image_6dbc1905.png
+utkarshpatrikar@utkarshs-MacBook-Air diskpulse-pro-—-macos-storage-&-disk-analyzer % ./start.sh
+Starting DiskPulse Pro web companion at http://localhost:3000 ...
+DiskPulse Pro (Hybrid Swift 6 + Python 3.11+) listening on http://0.0.0.0:3000
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 52747)
+Traceback (most recent call last):
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2574, in do_POST
+    print(f"DiskPulse Pro (Hybrid Swift 6 + Python 3.11+) listening on http://0.0.0.0:{port}", flush=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2503, in _send_json
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 436, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 424, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2654, in do_POST
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2502, in _send_json
+    return
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 538, in end_headers
+    self.flush_headers()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 542, in flush_headers
+    self.wfile.write(b"".join(self._headers_buffer))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 52760)
+Traceback (most recent call last):
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2574, in do_POST
+    print(f"DiskPulse Pro (Hybrid Swift 6 + Python 3.11+) listening on http://0.0.0.0:{port}", flush=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2503, in _send_json
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+BrokenPipeError: [Errno 32] Broken pipe
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 436, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 424, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2654, in do_POST
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2502, in _send_json
+    return
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 538, in end_headers
+    self.flush_headers()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 542, in flush_headers
+    self.wfile.write(b"".join(self._headers_buffer))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 52762)
+Traceback (most recent call last):
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2574, in do_POST
+    print(f"DiskPulse Pro (Hybrid Swift 6 + Python 3.11+) listening on http://0.0.0.0:{port}", flush=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2503, in _send_json
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 436, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 424, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2654, in do_POST
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2502, in _send_json
+    return
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 538, in end_headers
+    self.flush_headers()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 542, in flush_headers
+    self.wfile.write(b"".join(self._headers_buffer))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 52766)
+Traceback (most recent call last):
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2574, in do_POST
+    print(f"DiskPulse Pro (Hybrid Swift 6 + Python 3.11+) listening on http://0.0.0.0:{port}", flush=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2503, in _send_json
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 436, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 424, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2654, in do_POST
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2502, in _send_json
+    return
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 538, in end_headers
+    self.flush_headers()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 542, in flush_headers
+    self.wfile.write(b"".join(self._headers_buffer))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------
+^CTraceback (most recent call last):
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2665, in <module>
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2661, in main
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 235, in serve_forever
+    ready = selector.select(poll_interval)
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/selectors.py", line 398, in select
+    fd_event_list = self._selector.poll(timeout)
+KeyboardInterrupt
+
+utkarshpatrikar@utkarshs-MacBook-Air diskpulse-pro-—-macos-storage-&-disk-analyzer % ./start.sh
+Starting DiskPulse Pro web companion at http://localhost:3000 ...
+DiskPulse Pro (Hybrid Swift 6 + Python 3.11+) listening on http://0.0.0.0:3000
+^CTraceback (most recent call last):
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2579, in <module>
+    "runs": [
+    
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2575, in main
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 235, in serve_forever
+    ready = selector.select(poll_interval)
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/selectors.py", line 398, in select
+    fd_event_list = self._selector.poll(timeout)
+KeyboardInterrupt
+
+utkarshpatrikar@utkarshs-MacBook-Air diskpulse-pro-—-macos-storage-&-disk-analyzer % ./start.sh
+Starting DiskPulse Pro web companion at http://localhost:3000 ...
+DiskPulse Pro (Hybrid Swift 6 + Python 3.11+) listening on http://0.0.0.0:3000
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 53050)
+Traceback (most recent call last):
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2519, in do_POST
+    self._send_json(result)
+    ~~~~~~~~~~~~~~~^^^^^^^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2448, in _send_json
+    self.wfile.write(body)
+    ~~~~~~~~~~~~~~~~^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+ConnectionResetError: [Errno 54] Connection reset by peer
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 436, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 424, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2599, in do_POST
+    self._send_json({"error": str(exc)}, status=500)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2447, in _send_json
+    self.end_headers()
+    ~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 538, in end_headers
+    self.flush_headers()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 542, in flush_headers
+    self.wfile.write(b"".join(self._headers_buffer))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------
+^CTraceback (most recent call last):
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2610, in <module>
+    main()
+    ~~~~^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2606, in main
+    server.serve_forever()
+    ~~~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 235, in serve_forever
+    ready = selector.select(poll_interval)
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/selectors.py", line 398, in select
+    fd_event_list = self._selector.poll(timeout)
+KeyboardInterrupt
+
+utkarshpatrikar@utkarshs-MacBook-Air diskpulse-pro-—-macos-storage-&-disk-analyzer % ./start.sh
+Starting DiskPulse Pro web companion at http://localhost:3000 ...
+DiskPulse Pro (Hybrid Swift 6 + Python 3.11+) listening on http://0.0.0.0:3000
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 54131)
+Traceback (most recent call last):
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 3132, in do_POST
+    self._send_json(result)
+    ~~~~~~~~~~~~~~~^^^^^^^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2989, in _send_json
+    self.wfile.write(body)
+    ~~~~~~~~~~~~~~~~^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+BrokenPipeError: [Errno 32] Broken pipe
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 436, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 424, in handle_one_request
+    method()
+    ~~~~~~^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 3212, in do_POST
+    self._send_json({"error": str(exc)}, status=500)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/utkarshpatrikar/Downloads/diskpulse-pro-—-macos-storage-&-disk-analyzer/app_server.py", line 2988, in _send_json
+    self.end_headers()
+    ~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 538, in end_headers
+    self.flush_headers()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/http/server.py", line 542, in flush_headers
+    self.wfile.write(b"".join(self._headers_buffer))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/socketserver.py", line 845, in write
+    self._sock.sendall(b)
+    ~~~~~~~~~~~~~~~~~~^^^
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------

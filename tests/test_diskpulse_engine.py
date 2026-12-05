@@ -299,6 +299,23 @@ class DiskPulsePythonEngineTests(unittest.TestCase):
             p_rel = generate_file_preview("relative/file.txt")
             self.assertFalse(p_rel["ok"])
 
+    def test_http_handler_ignores_client_disconnect_errors(self) -> None:
+        import app_server
+
+        class BrokenWriter:
+            def write(self, _data: bytes) -> int:
+                raise BrokenPipeError(32, "Broken pipe")
+
+        handler = object.__new__(app_server.DiskPulseHandler)
+        handler.wfile = BrokenWriter()
+        handler.send_response = lambda _code: None
+        handler.send_header = lambda _k, _v: None
+        handler.end_headers = lambda: None
+
+        # Must swallow BrokenPipeError cleanly instead of crashing or attempting a 500 write
+        handler._send_json({"status": "ok"})
+        handler._send_bytes(b"hello", "text/plain")
+
 
 if __name__ == "__main__":
     unittest.main()

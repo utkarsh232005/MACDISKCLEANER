@@ -16,10 +16,13 @@ import io
 import json
 import os
 import pathlib
+import sys
 import threading
 import urllib.parse
 import zipfile
 from typing import Any, Dict, List
+
+CLIENT_DISCONNECT_ERRORS = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 
 from scanner.diskpulse_engine import (
     empty_trash_bin,
@@ -2790,7 +2793,17 @@ HTML_PAGE = r"""<!doctype html>
       }
     });
 
+    let activeScanController = null;
+    let activeScanToken = 0;
+
     async function runScan(silentToast) {
+      if (activeScanController) {
+        try { activeScanController.abort(); } catch {}
+      }
+      const controller = new AbortController();
+      activeScanController = controller;
+      const token = ++activeScanToken;
+
       const btn1 = document.getElementById('btn-run-scan');
       const btnLabel = btn1.querySelector('span');
       btn1.disabled = true;
@@ -2802,8 +2815,10 @@ HTML_PAGE = r"""<!doctype html>
         const res = await fetch('/api/scan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ rootPath, workers, incremental })
+          body: JSON.stringify({ rootPath, workers, incremental }),
+          signal: controller.signal
         });
+        if (token !== activeScanToken) return;
         scanData = await res.json();
         if (!res.ok) throw new Error(scanData.error || 'Scan failed');
         currentDir = scanData.rootPath || '/';
@@ -2814,10 +2829,16 @@ HTML_PAGE = r"""<!doctype html>
           showToast('Disk scan updated (' + (scanData.durationMs / 1000).toFixed(1) + 's)');
         }
       } catch (err) {
-        showToast('Scan error: ' + err.message);
+        if (err && err.name === 'AbortError') return;
+        if (token === activeScanToken) {
+          showToast('Scan error: ' + err.message);
+        }
       } finally {
-        btn1.disabled = false;
-        if (btnLabel) btnLabel.textContent = 'Scan Disk';
+        if (token === activeScanToken) {
+          activeScanController = null;
+          btn1.disabled = false;
+          if (btnLabel) btnLabel.textContent = 'Scan Disk';
+        }
       }
     }
 
@@ -2980,13 +3001,28 @@ class DiskPulseHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         pass
 
+    def _send_bytes(
+        self,
+        body: bytes,
+        content_type: str,
+        status: int = 200,
+        extra_headers: Dict[str, str] | None = None,
+    ) -> None:
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except CLIENT_DISCONNECT_ERRORS:
+            return
+
     def _send_json(self, payload: Dict[str, Any], status: int = 200) -> None:
         body = json.dumps(payload).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        self._send_bytes(body, "application/json; charset=utf-8", status=status)
 
     def _read_json_body(self) -> Dict[str, Any]:
         length = int(self.headers.get("Content-Length", "0"))
@@ -2999,108 +3035,103 @@ class DiskPulseHandler(BaseHTTPRequestHandler):
             return {}
 
     def do_GET(self) -> None:
-        if self.path == "/" or self.path.startswith("/?"):
-            body = HTML_PAGE.encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
-
-        if self.path == "/api/health":
-            self._send_json({"status": "ok", "stack": "Hybrid Swift 6 + Python 3.11+"})
-            return
-
-        if self.path == "/api/sources":
-            self._send_json({"files": list_hybrid_source_files()})
-            return
-
-        if self.path == "/api/trash":
-            with SCAN_LOCK:
-                state = get_trash_and_audit_state(SQLITE_DB_PATH)
-            self._send_json(state)
-            return
-
-        if self.path.startswith("/api/file-stream"):
-            parsed = urllib.parse.urlparse(self.path)
-            qs = urllib.parse.parse_qs(parsed.query)
-            req_path = (qs.get("path") or [""])[0]
-            norm_path, mime_type, file_size, err = resolve_streamable_file(req_path)
-            if err or not norm_path or not mime_type or file_size is None:
-                self._send_json({"error": err or "Cannot stream file"}, status=400 if err != "File not found" else 404)
+        try:
+            if self.path == "/" or self.path.startswith("/?"):
+                self._send_bytes(HTML_PAGE.encode("utf-8"), "text/html; charset=utf-8", status=200)
                 return
 
-            range_header = self.headers.get("Range")
-            start_byte = 0
-            end_byte = max(0, file_size - 1)
-            status_code = 200
+            if self.path == "/api/health":
+                self._send_json({"status": "ok", "stack": "Hybrid Swift 6 + Python 3.11+"})
+                return
 
-            if range_header and range_header.startswith("bytes=") and file_size > 0:
+            if self.path == "/api/sources":
+                self._send_json({"files": list_hybrid_source_files()})
+                return
+
+            if self.path == "/api/trash":
+                with SCAN_LOCK:
+                    state = get_trash_and_audit_state(SQLITE_DB_PATH)
+                self._send_json(state)
+                return
+
+            if self.path.startswith("/api/file-stream"):
+                parsed = urllib.parse.urlparse(self.path)
+                qs = urllib.parse.parse_qs(parsed.query)
+                req_path = (qs.get("path") or [""])[0]
+                norm_path, mime_type, file_size, err = resolve_streamable_file(req_path)
+                if err or not norm_path or not mime_type or file_size is None:
+                    self._send_json({"error": err or "Cannot stream file"}, status=400 if err != "File not found" else 404)
+                    return
+
+                range_header = self.headers.get("Range")
+                start_byte = 0
+                end_byte = max(0, file_size - 1)
+                status_code = 200
+
+                if range_header and range_header.startswith("bytes=") and file_size > 0:
+                    try:
+                        spec = range_header.split("=", 1)[1].split(",")[0].strip()
+                        s_str, e_str = spec.split("-", 1)
+                        if s_str:
+                            start_byte = max(0, int(s_str))
+                            end_byte = min(file_size - 1, int(e_str)) if e_str else (file_size - 1)
+                        elif e_str:
+                            suffix_len = int(e_str)
+                            start_byte = max(0, file_size - suffix_len)
+                            end_byte = file_size - 1
+                        if start_byte > end_byte or start_byte >= file_size:
+                            self.send_response(416)
+                            self.send_header("Content-Range", f"bytes */{file_size}")
+                            self.end_headers()
+                            return
+                        status_code = 206
+                    except ValueError:
+                        start_byte = 0
+                        end_byte = max(0, file_size - 1)
+                        status_code = 200
+
+                content_len = (end_byte - start_byte + 1) if file_size > 0 else 0
                 try:
-                    spec = range_header.split("=", 1)[1].split(",")[0].strip()
-                    s_str, e_str = spec.split("-", 1)
-                    if s_str:
-                        start_byte = max(0, int(s_str))
-                        end_byte = min(file_size - 1, int(e_str)) if e_str else (file_size - 1)
-                    elif e_str:
-                        suffix_len = int(e_str)
-                        start_byte = max(0, file_size - suffix_len)
-                        end_byte = file_size - 1
-                    if start_byte > end_byte or start_byte >= file_size:
-                        self.send_response(416)
-                        self.send_header("Content-Range", f"bytes */{file_size}")
+                    with open(norm_path, "rb") as fh:
+                        fh.seek(start_byte)
+                        self.send_response(status_code)
+                        self.send_header("Content-Type", mime_type)
+                        self.send_header("Content-Disposition", "inline")
+                        self.send_header("X-Content-Type-Options", "nosniff")
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("Accept-Ranges", "bytes")
+                        if mime_type == "image/svg+xml":
+                            self.send_header("Content-Security-Policy", "sandbox")
+                        if status_code == 206:
+                            self.send_header("Content-Range", f"bytes {start_byte}-{end_byte}/{file_size}")
+                        self.send_header("Content-Length", str(content_len))
                         self.end_headers()
-                        return
-                    status_code = 206
-                except ValueError:
-                    start_byte = 0
-                    end_byte = max(0, file_size - 1)
-                    status_code = 200
-
-            content_len = (end_byte - start_byte + 1) if file_size > 0 else 0
-            try:
-                with open(norm_path, "rb") as fh:
-                    fh.seek(start_byte)
-                    self.send_response(status_code)
-                    self.send_header("Content-Type", mime_type)
-                    self.send_header("Content-Disposition", "inline")
-                    self.send_header("X-Content-Type-Options", "nosniff")
-                    self.send_header("Cache-Control", "no-store")
-                    self.send_header("Accept-Ranges", "bytes")
-                    if mime_type == "image/svg+xml":
-                        self.send_header("Content-Security-Policy", "sandbox")
-                    if status_code == 206:
-                        self.send_header("Content-Range", f"bytes {start_byte}-{end_byte}/{file_size}")
-                    self.send_header("Content-Length", str(content_len))
-                    self.end_headers()
-                    remaining = content_len
-                    while remaining > 0:
-                        chunk = fh.read(min(262144, remaining))
-                        if not chunk:
-                            break
-                        self.wfile.write(chunk)
-                        remaining -= len(chunk)
-            except (BrokenPipeError, ConnectionResetError):
+                        remaining = content_len
+                        while remaining > 0:
+                            chunk = fh.read(min(262144, remaining))
+                            if not chunk:
+                                break
+                            self.wfile.write(chunk)
+                            remaining -= len(chunk)
+                except CLIENT_DISCONNECT_ERRORS:
+                    return
+                except OSError as exc:
+                    self._send_json({"error": str(exc)}, status=500)
                 return
-            except OSError as exc:
-                self._send_json({"error": str(exc)}, status=500)
-            return
 
-        if self.path == "/api/download-bundle":
-            zip_bytes = build_zip_bundle()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/zip")
-            self.send_header(
-                "Content-Disposition",
-                'attachment; filename="DiskPulsePro-Swift6-Python.zip"',
-            )
-            self.send_header("Content-Length", str(len(zip_bytes)))
-            self.end_headers()
-            self.wfile.write(zip_bytes)
-            return
+            if self.path == "/api/download-bundle":
+                zip_bytes = build_zip_bundle()
+                self._send_bytes(
+                    zip_bytes,
+                    "application/zip",
+                    status=200,
+                    extra_headers={"Content-Disposition": 'attachment; filename="DiskPulsePro-Swift6-Python.zip"'},
+                )
+                return
 
-        self._send_json({"error": "Not found"}, status=404)
+            self._send_json({"error": "Not found"}, status=404)
+        except CLIENT_DISCONNECT_ERRORS:
+            return
 
     def do_POST(self) -> None:
         try:
@@ -3208,15 +3239,33 @@ class DiskPulseHandler(BaseHTTPRequestHandler):
                 return
 
             self._send_json({"error": "Not found"}, status=404)
+        except CLIENT_DISCONNECT_ERRORS:
+            return
         except Exception as exc:
             self._send_json({"error": str(exc)}, status=500)
 
 
+class DiskPulseHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        exc_type, _, _ = sys.exc_info()
+        if exc_type is not None and issubclass(exc_type, (*CLIENT_DISCONNECT_ERRORS, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def main() -> None:
     port = int(os.environ.get("PORT", "3000"))
-    server = ThreadingHTTPServer(("0.0.0.0", port), DiskPulseHandler)
+    server = DiskPulseHTTPServer(("0.0.0.0", port), DiskPulseHandler)
     print(f"DiskPulse Pro (Hybrid Swift 6 + Python 3.11+) listening on http://0.0.0.0:{port}", flush=True)
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nDiskPulse Pro stopped cleanly.", flush=True)
+    finally:
+        server.server_close()
 
 
 if __name__ == "__main__":
