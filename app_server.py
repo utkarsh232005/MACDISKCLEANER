@@ -1219,6 +1219,7 @@ HTML_PAGE = r"""<!doctype html>
                   <thead><tr><th>Category</th><th class="text-right">Items</th><th class="text-right">Share</th><th class="text-right">Size</th><th class="text-right">Inspect</th></tr></thead>
                   <tbody id="dash-cat-body"></tbody>
                 </table>
+                <div id="dash-unscanned-note" class="caption" style="display:none;margin-top:12px;padding:10px 12px;border-radius:6px;background:var(--bg-secondary);line-height:17px;"></div>
               </div>
 
               <div class="card">
@@ -1511,9 +1512,10 @@ HTML_PAGE = r"""<!doctype html>
 
     function fmtBytes(bytes) {
       if (!bytes || bytes <= 0) return '0 B';
+      // Apple macOS Finder & System Settings use decimal base-1000 storage units (1 GB = 1,000,000,000 bytes)
       const units = ['B', 'KB', 'MB', 'GB', 'TB'];
       let idx = 0, val = bytes;
-      while (val >= 1024 && idx < units.length - 1) { val /= 1024; idx++; }
+      while (val >= 1000 && idx < units.length - 1) { val /= 1000; idx++; }
       return val.toFixed(idx === 0 ? 0 : 2) + ' ' + units[idx];
     }
 
@@ -1817,29 +1819,46 @@ HTML_PAGE = r"""<!doctype html>
       document.getElementById('nav-rec-count').textContent = (d.recommendations || []).length;
       document.getElementById('nav-trash-count').textContent = (d.trashItems || []).length;
 
-      // Segmented macOS Storage Bar + Legend
+      // Segmented macOS Storage Bar + Legend (100% real measured categories + honest separate OS/Protected bar if applicable)
       const cats = (d.sqliteCategorySummary || []).filter(c => c.totalBytes > 0);
-      const barDenom = Math.max(1, d.rootPath === '/' ? cap : cats.reduce((s, c) => s + c.totalBytes, 0));
-      document.getElementById('dash-seg-bar').innerHTML = cats.map(c => {
-        const pct = Math.max(1.2, (c.totalBytes / barDenom) * 100);
+      const unscanned = d.rootPath === '/' ? Math.max(0, d.unscannedOrProtectedBytes || 0) : 0;
+      const measuredTotal = cats.reduce((s, c) => s + c.totalBytes, 0);
+      const barDenom = Math.max(1, d.rootPath === '/' ? cap : measuredTotal);
+
+      let segHtml = cats.map(c => {
+        const pct = Math.max(0.8, (c.totalBytes / barDenom) * 100);
         const col = CAT_COLORS[c.category] || 'var(--accent)';
         return '<div class="seg" style="width:' + pct + '%;background:' + col + '" title="' + esc(c.category + ': ' + fmtBytes(c.totalBytes)) + '"></div>';
       }).join('');
+      if (unscanned > 50 * 1000 * 1000) {
+        const unPct = Math.max(1.0, (unscanned / barDenom) * 100);
+        segHtml += '<div class="seg" style="width:' + unPct + '%;background:repeating-linear-gradient(135deg, rgba(142,142,147,0.42), rgba(142,142,147,0.42) 4px, rgba(142,142,147,0.20) 4px, rgba(142,142,147,0.20) 8px);" title="' + esc('macOS Sealed OS / APFS Snapshots & Protected (Unscanned): ' + fmtBytes(unscanned)) + '"></div>';
+      }
+      document.getElementById('dash-seg-bar').innerHTML = segHtml;
 
       const legendEl = document.getElementById('dash-seg-legend');
-      legendEl.innerHTML = cats.slice(0, 8).map(c =>
+      let legendHtml = cats.slice(0, 8).map(c =>
         '<span class="legend-item" data-cat-jump="' + esc(c.category) + '">' +
           '<span class="legend-dot" style="background:' + (CAT_COLORS[c.category] || 'var(--accent)') + '"></span>' +
           '<span>' + esc(c.category) + '</span>' +
           '<span class="mono" style="color:var(--text-primary);font-weight:500;">' + fmtBytes(c.totalBytes) + '</span>' +
         '</span>'
       ).join('');
+      if (unscanned > 50 * 1000 * 1000) {
+        legendHtml +=
+          '<span class="legend-item" style="cursor:default;" title="APFS sealed macOS OS volume, local snapshots, or TCC-protected folders not counted in user categories">' +
+            '<span class="legend-dot" style="background:rgba(142,142,147,0.45);border:1px solid var(--text-tertiary);"></span>' +
+            '<span>macOS &amp; Protected (Unscanned)</span>' +
+            '<span class="mono" style="color:var(--text-secondary);font-weight:500;">' + fmtBytes(unscanned) + '</span>' +
+          '</span>';
+      }
+      legendEl.innerHTML = legendHtml;
       legendEl.querySelectorAll('[data-cat-jump]').forEach(el => {
         el.addEventListener('click', () => openCategoryInAnalyzer(el.dataset.catJump));
       });
 
-      // Storage Categories Table with macOS (i) Inspect Button
-      const totalCatBytes = Math.max(1, cats.reduce((s, c) => s + c.totalBytes, 0));
+      // Storage Categories Table with macOS (i) Inspect Button (100% real measured totals only!)
+      const totalCatBytes = Math.max(1, measuredTotal);
       const catBody = document.getElementById('dash-cat-body');
       catBody.innerHTML = cats.map(c => {
         const share = ((c.totalBytes / totalCatBytes) * 100).toFixed(1);
@@ -1854,6 +1873,18 @@ HTML_PAGE = r"""<!doctype html>
       catBody.querySelectorAll('[data-cat-row]').forEach(tr => {
         tr.addEventListener('click', () => openCategoryInAnalyzer(tr.dataset.catRow));
       });
+
+      // Honest transparency footnote when scanning / and OS volume contains sealed macOS OS / snapshots / TCC-restricted folders
+      const noteEl = document.getElementById('dash-unscanned-note');
+      if (unscanned > 50 * 1000 * 1000) {
+        noteEl.style.display = 'block';
+        noteEl.innerHTML =
+          '<strong>Verified Scan Coverage:</strong> Deep-measured <span class="mono">' + fmtBytes(d.analyzedBytes) + '</span> across ' +
+          d.indexedFilesCount.toLocaleString() + ' accessible files. Remaining <span class="mono">' + fmtBytes(unscanned) + '</span> of OS-reported used space is in macOS\'s sealed APFS OS snapshot, local Time Machine snapshots, or ' +
+          (d.skippedCount || 0).toLocaleString() + ' TCC-protected folder(s) (grant <strong>Full Disk Access</strong> in System Settings to inspect Mail, Messages &amp; Safari).';
+      } else {
+        noteEl.style.display = 'none';
+      }
 
       // Largest Folders Table (True Rolled-Up Sizes!)
       const topDirs = d.topDirectories || [];
@@ -2240,7 +2271,7 @@ HTML_PAGE = r"""<!doctype html>
       btn1.disabled = true;
       if (btnLabel) btnLabel.textContent = 'Scanning…';
       const rootPath = document.getElementById('top-scope-select').value;
-      const workers = 6;
+      const workers = 8;
       const incremental = true;
       try {
         const res = await fetch('/api/scan', {
@@ -2471,10 +2502,10 @@ class DiskPulseHandler(BaseHTTPRequestHandler):
                 body = self._read_json_body()
                 req_root = str(body.get("rootPath", "/"))
                 target_root = resolve_target_root(req_root)
-                workers = max(1, min(16, int(body.get("workers", 6))))
+                workers = max(1, min(16, int(body.get("workers", 8))))
                 incremental = bool(body.get("incremental", True))
                 max_files = max(500, min(25000, int(body.get("maxFiles", 12000))))
-                max_depth = max(3, min(10, int(body.get("maxDepth", 7))))
+                max_depth = max(5, min(28, int(body.get("maxDepth", 20))))
 
                 with SCAN_LOCK:
                     result = run_root_scan_pipeline(

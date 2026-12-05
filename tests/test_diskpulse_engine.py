@@ -166,6 +166,53 @@ class DiskPulsePythonEngineTests(unittest.TestCase):
             self.assertEqual(res["sqliteTelemetry"]["journalMode"].lower(), "wal")
             self.assertGreaterEqual(res["indexedFilesCount"], 1)
 
+    def test_deep_accounting_never_fabricates_system_data(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            db_path = str(root / "deep_acc.sqlite")
+
+            # Create 60 files across Documents and Caches while capping SQLite index rows to 15
+            docs_dir = root / "Documents" / "Archive" / "Deep"
+            docs_dir.mkdir(parents=True)
+            caches_dir = root / "Caches"
+            caches_dir.mkdir(parents=True)
+
+            expected_docs = 0
+            for i in range(40):
+                sz = 4096 + i * 64
+                (docs_dir / f"doc_{i}.pdf").write_bytes(b"A" * sz)
+                expected_docs += sz
+
+            expected_caches = 0
+            for i in range(20):
+                sz = 2048
+                (caches_dir / f"item_{i}.cache").write_bytes(b"B" * sz)
+                expected_caches += sz
+
+            res = run_root_scan_pipeline(
+                root_path=str(root),
+                db_path=db_path,
+                max_files=15,
+                max_depth=10,
+                workers=2,
+                use_incremental_cache=False,
+            )
+
+            # Deep accounting MUST count all 60 files (never truncated at max_files=15!)
+            self.assertEqual(res["indexedFilesCount"], 60)
+            self.assertEqual(res["analyzedBytes"], expected_docs + expected_caches)
+
+            cat_totals = {c["category"]: c["totalBytes"] for c in res["sqliteCategorySummary"]}
+            self.assertEqual(cat_totals.get("Documents", 0), expected_docs)
+            self.assertEqual(cat_totals.get("Caches & Logs", 0), expected_caches)
+            # System Data must NEVER be fabricated from statvfs remainder!
+            self.assertEqual(cat_totals.get("System Data", 0), 0)
+
+            # Deep bottom-up folder rollup must match exact descendant sum
+            top_dirs = {d["path"]: d["size"] for d in res["topDirectories"]}
+            self.assertEqual(top_dirs.get(str(root / "Documents")), expected_docs)
+            self.assertEqual(top_dirs.get(str(caches_dir)), expected_caches)
+
 
 if __name__ == "__main__":
     unittest.main()
