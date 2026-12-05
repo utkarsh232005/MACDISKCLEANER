@@ -1,0 +1,14 @@
+{
+  "name": "diskpulse-pro-swift6-python",
+  "private": true,
+  "version": "2.0.0",
+  "scripts": {
+    "dev": "python3 app_server.py",
+    "start": "python3 app_server.py",
+    "build": "python3 scripts/verify_build.py",
+    "lint": "python3 -m py_compile app_server.py scanner/diskpulse_engine.py tests/test_diskpulse_engine.py scripts/verify_build.py",
+    "test": "python3 -m unittest discover -s tests -v"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

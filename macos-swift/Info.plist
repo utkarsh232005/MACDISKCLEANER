@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>DiskPulsePro</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.diskpulse.pro.macos</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>DiskPulse Pro</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>2.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>200</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>DiskPulse Pro analyzes storage usage across your Desktop folder.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>DiskPulse Pro analyzes storage usage across your Documents folder.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>DiskPulse Pro identifies large installers and forgotten archives in Downloads.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>DiskPulse Pro scans mounted external APFS and USB volumes for duplicates and large files.</string>
+</dict>
+</plist>

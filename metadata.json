@@ -1,0 +1,6 @@
+{
+  "name": "DiskPulse Pro — macOS Storage & Disk Analyzer",
+  "description": "Comprehensive macOS disk analyzer, deep filesystem indexer, SHA-256 duplicate detector, and intelligent storage recovery engine.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
