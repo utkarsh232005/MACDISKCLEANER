@@ -817,43 +817,6 @@ HTML_PAGE = r"""<!doctype html>
       box-shadow: var(--shadow-popover);
     }
 
-    /* Codebase Explorer */
-    .code-shell { display: grid; grid-template-columns: 270px 1fr; gap: 14px; margin-top: 14px; }
-    .file-list {
-      border-radius: 8px;
-      background: var(--bg-secondary);
-      box-shadow: inset 0 0 0 0.5px var(--border);
-      max-height: 500px;
-      overflow-y: auto;
-    }
-    .file-list button {
-      width: 100%;
-      background: transparent;
-      border: none;
-      border-bottom: 0.5px solid var(--border);
-      padding: 8px 11px;
-      text-align: left;
-      color: var(--text-secondary);
-      cursor: pointer;
-      font: 400 11.5px "SF Mono", Menlo, monospace;
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      transition: background var(--duration-fast);
-    }
-    .file-list button:hover { background: var(--surface-hover); color: var(--text-primary); }
-    .file-list button.active { background: var(--accent-soft); color: var(--text-primary); font-weight: 500; }
-    pre.code-view {
-      background: var(--code-bg);
-      color: var(--code-text);
-      border-radius: 8px;
-      box-shadow: inset 0 0 0 0.5px var(--border);
-      padding: 16px;
-      max-height: 500px;
-      overflow: auto;
-      font: 400 11.5px/1.6 "SF Mono", Menlo, Monaco, monospace;
-    }
-
     /* Modals: Command Palette, Shortcuts, Confirm Deletion */
     .modal-backdrop {
       position: fixed;
@@ -952,6 +915,104 @@ HTML_PAGE = r"""<!doctype html>
     }
     .toast.show { opacity: 1; transform: translateY(0); }
 
+    /* Native macOS Notification Center One-Time Alert Banner */
+    .mac-notif {
+      position: fixed;
+      top: 74px;
+      right: 26px;
+      width: 360px;
+      max-width: calc(100vw - 32px);
+      background: var(--panel-bg);
+      backdrop-filter: saturate(190%) blur(28px);
+      -webkit-backdrop-filter: saturate(190%) blur(28px);
+      border-radius: 16px;
+      border: 0.5px solid var(--border-strong);
+      box-shadow: var(--shadow-modal);
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      opacity: 0;
+      transform: translateX(22px) scale(0.97);
+      pointer-events: none;
+      transition: opacity 240ms var(--ease-out), transform 320ms var(--ease-spring);
+      z-index: 210;
+    }
+    .mac-notif.show {
+      opacity: 1;
+      transform: translateX(0) scale(1);
+      pointer-events: auto;
+    }
+    .mac-notif-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 9px;
+      flex-shrink: 0;
+      background: linear-gradient(145deg, #0A84FF 0%, #5E5CE6 100%);
+      box-shadow: 0 2px 8px rgba(10, 132, 255, 0.34), inset 0 0.5px 0 rgba(255, 255, 255, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+    }
+    .mac-notif-body {
+      flex: 1;
+      min-width: 0;
+    }
+    .mac-notif-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .mac-notif-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+    .mac-notif-time {
+      font-size: 11px;
+      color: var(--text-tertiary);
+      flex-shrink: 0;
+    }
+    .mac-notif-msg {
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--text-primary);
+      opacity: 0.88;
+      margin-top: 2px;
+    }
+    .mac-notif-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-top: 3px;
+    }
+    .mac-notif-close {
+      position: absolute;
+      top: -7px;
+      left: -7px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 0.5px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      box-shadow: var(--shadow-popover);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+      transition: background var(--duration-fast), color var(--duration-fast), transform 100ms ease;
+    }
+    .mac-notif-close:hover {
+      background: var(--bg-tertiary);
+      color: var(--text-primary);
+      transform: scale(1.06);
+    }
+
     /* Drag-and-Drop Overlay */
     .drop-overlay {
       position: absolute;
@@ -972,19 +1033,6 @@ HTML_PAGE = r"""<!doctype html>
 
     .view { display: none; flex-direction: column; gap: 18px; }
     .view.active { display: flex; }
-
-    footer.bottom-bar {
-      height: 28px;
-      padding: 0 18px;
-      border-top: 0.5px solid var(--border);
-      background: var(--bg-secondary);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 11px;
-      color: var(--text-secondary);
-      flex-shrink: 0;
-    }
 
     @media (max-width: 1020px) {
       body { padding: 0; }
@@ -1050,21 +1098,6 @@ HTML_PAGE = r"""<!doctype html>
               <span>Trash &amp; Reclaimed</span>
             </span>
             <span id="nav-trash-count" class="nav-count mono">0</span>
-          </button>
-
-          <div class="nav-section-label">Hybrid Engine</div>
-          <button class="nav-btn" data-view="root-engine" data-title="Root Engine">
-            <span class="nav-btn-left">
-              <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
-              <span>Root Engine (Swift + Py)</span>
-            </span>
-          </button>
-          <button class="nav-btn" data-view="codebase" data-title="Swift 6 + Python Code">
-            <span class="nav-btn-left">
-              <svg viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-              <span>Swift 6 + Python Code</span>
-            </span>
-            <span id="nav-file-count" class="nav-count mono">0</span>
           </button>
         </div>
       </div>
@@ -1336,95 +1369,6 @@ HTML_PAGE = r"""<!doctype html>
               </div>
             </div>
           </section>
-
-          <!-- ROOT ENGINE VIEW -->
-          <section id="view-root-engine" class="view">
-            <div class="card">
-              <div class="meta-strip">
-                <span>Hybrid Swift 6 + Python 3.11+</span>
-                <span>·</span>
-                <span>SQLite WAL Persistent Index</span>
-                <span>·</span>
-                <span>Inode Deduplication (st_dev, st_ino)</span>
-              </div>
-              <h1 class="headline">Root-Level Disk Analysis Engine</h1>
-              <p class="caption">Dedicated Python os.scandir() + recursive folder rollup + SQLite WAL indexer paired with native Swift 6 Concurrency traversal.</p>
-              <div class="controls-row">
-                <label>Root Target
-                  <select id="opt-root">
-                    <option value="/">/ (Root Filesystem)</option>
-                    <option value="home">~ (Home Folder)</option>
-                    <option value="workspace">App Workspace</option>
-                  </select>
-                </label>
-                <label>Workers
-                  <select id="opt-workers">
-                    <option value="2">2 Workers</option>
-                    <option value="6" selected>6 Workers</option>
-                    <option value="8">8 Workers</option>
-                  </select>
-                </label>
-                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-                  <input id="opt-cache" type="checkbox" checked />
-                  SQLite Incremental Hash Cache
-                </label>
-                <button id="btn-engine-scan" class="btn primary" type="button">Run Python + SQLite Scan</button>
-                <button id="btn-benchmark" class="btn" type="button">
-                  <span>Run Benchmark</span>
-                  <span class="kbd">⌘B</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="two-col">
-              <div class="card">
-                <h2 class="section-title">8-Stage Root Scanning Pipeline</h2>
-                <p id="pipe-duration" class="caption">Live telemetry from scanner/diskpulse_engine.py</p>
-                <table>
-                  <thead><tr><th>#</th><th>Stage</th><th>Status</th><th>Detail</th></tr></thead>
-                  <tbody id="pipe-body"></tbody>
-                </table>
-              </div>
-              <div class="card">
-                <h2 class="section-title">Persistent SQLite WAL Telemetry</h2>
-                <p id="sql-db-path" class="caption mono">--</p>
-                <table>
-                  <tbody id="sql-telemetry-body"></tbody>
-                </table>
-                <h3 class="section-title" style="margin-top:18px;">Cold vs Incremental Benchmark</h3>
-                <table>
-                  <thead><tr><th>Mode</th><th class="text-right">Duration</th><th class="text-right">Cache Hits</th></tr></thead>
-                  <tbody id="bench-body"><tr><td colspan="3" class="caption">Press ⌘B or click Run Benchmark to measure live timings.</td></tr></tbody>
-                </table>
-              </div>
-            </div>
-
-            <div class="card">
-              <h2 class="section-title">Root-Level Location Status Probe (3-State Classification)</h2>
-              <p class="caption">Distinguishes Successfully Scanned, Partially Scanned, and Inaccessible directories</p>
-              <table>
-                <thead><tr><th>Root Directory</th><th>Scan State</th><th>Permission &amp; Mount Detail</th></tr></thead>
-                <tbody id="probe-body"></tbody>
-              </table>
-            </div>
-          </section>
-
-          <!-- SWIFT 6 + PYTHON CODEBASE EXPLORER -->
-          <section id="view-codebase" class="view">
-            <div class="card">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-                <div>
-                  <h1 class="section-title">Native Swift 6 + Python 3.11+ Codebase</h1>
-                  <p class="caption">Build on macOS 14+ with <span class="mono">cd macos-swift &amp;&amp; swift run</span> or open <span class="mono">Package.swift</span> in Xcode 16</p>
-                </div>
-                <a class="btn primary" href="/api/download-bundle">Download macOS Project (.zip)</a>
-              </div>
-              <div class="code-shell">
-                <div id="code-file-list" class="file-list"></div>
-                <pre id="code-viewer" class="code-view">Loading Swift 6 and Python source files...</pre>
-              </div>
-            </div>
-          </section>
         </main>
 
         <!-- Slide-Out Right File Inspector Panel -->
@@ -1448,11 +1392,6 @@ HTML_PAGE = r"""<!doctype html>
           </div>
         </aside>
       </div>
-
-      <footer class="bottom-bar mono">
-        <span id="status-text">Initializing Python os.scandir() + SQLite WAL Root Scanner...</span>
-        <span>⌘K Command Palette · ⌘/ Shortcuts · Safe macOS Trash Reclamation</span>
-      </footer>
     </div>
   </div>
 
@@ -1500,11 +1439,30 @@ HTML_PAGE = r"""<!doctype html>
         </button>
       </div>
       <div class="insp-row"><span>Open Command Palette</span><span class="kbd">⌘K</span></div>
-      <div class="insp-row"><span>Run Python + SQLite Root Scan</span><span class="kbd">⌘⇧R</span></div>
-      <div class="insp-row"><span>Run Cold vs Incremental Benchmark</span><span class="kbd">⌘B</span></div>
+      <div class="insp-row"><span>Scan Disk</span><span class="kbd">⌘⇧R</span></div>
       <div class="insp-row"><span>Toggle Sidebar</span><span class="kbd">⌘\</span></div>
-      <div class="insp-row"><span>Switch Views (Dashboard → Code)</span><span class="kbd">⌘1 – ⌘7</span></div>
+      <div class="insp-row"><span>Switch Views (Dashboard → Trash)</span><span class="kbd">⌘1 – ⌘5</span></div>
       <div class="insp-row" style="border-bottom:none;"><span>Dismiss Panel or Modal</span><span class="kbd">Esc</span></div>
+    </div>
+  </div>
+
+  <!-- Native macOS One-Time Scan Notification Banner -->
+  <div class="mac-notif" id="mac-notif" role="alert" aria-live="polite">
+    <button type="button" class="mac-notif-close" id="btn-close-notif" title="Dismiss" aria-label="Dismiss notification">×</button>
+    <div class="mac-notif-icon" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <ellipse cx="12" cy="5" rx="8" ry="3"/>
+        <path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/>
+        <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/>
+      </svg>
+    </div>
+    <div class="mac-notif-body">
+      <div class="mac-notif-top">
+        <span class="mac-notif-title" id="mac-notif-title">Disk Scan Complete</span>
+        <span class="mac-notif-time">now</span>
+      </div>
+      <div class="mac-notif-msg mono" id="mac-notif-msg">Indexed root filesystem</div>
+      <div class="mac-notif-sub" id="mac-notif-sub">⌘K Command Palette · ⌘/ Shortcuts · Safe Trash</div>
     </div>
   </div>
 
@@ -1535,13 +1493,10 @@ HTML_PAGE = r"""<!doctype html>
       ['analyzer', 'Disk Analyzer'],
       ['duplicates', 'Duplicate Finder'],
       ['cleanup', 'Smart Cleanup'],
-      ['trash', 'Trash & Reclaimed'],
-      ['root-engine', 'Root Engine'],
-      ['codebase', 'Swift 6 + Python Code']
+      ['trash', 'Trash & Reclaimed']
     ];
 
     let scanData = null;
-    let sourceFiles = [];
     let currentDir = '/';
     let activeCategoryFilter = null;
     let selectedPaths = new Set();
@@ -1949,28 +1904,6 @@ HTML_PAGE = r"""<!doctype html>
 
       renderDashboardRightCard();
 
-      // Root Engine Telemetry
-      document.getElementById('pipe-duration').textContent = 'Completed in ' + d.durationMs + ' ms · Scan ID ' + d.scanId;
-      document.getElementById('pipe-body').innerHTML = (d.pipelineStages || []).map(p =>
-        '<tr><td class="mono">0' + p.stage + '</td><td style="font-weight:500;">' + esc(p.name) + '</td><td class="ok mono">' + esc(p.status) + '</td><td class="mono" style="color:var(--text-secondary);">' + esc(p.detail) + '</td></tr>'
-      ).join('');
-
-      const t = d.sqliteTelemetry || {};
-      document.getElementById('sql-db-path').textContent = t.databaseFile || '.diskpulse_index.sqlite';
-      document.getElementById('sql-telemetry-body').innerHTML = [
-        ['Journal Mode', String(t.journalMode || 'wal').toUpperCase()],
-        ['file_index Rows', (t.totalFileIndexRows ?? 0).toLocaleString()],
-        ['hash_cache Rows', (t.totalHashCacheRows ?? 0).toLocaleString()],
-        ['skipped_locations', (t.totalSkippedRows ?? 0).toLocaleString()],
-        ['Recorded Scan Runs', t.totalScanRuns ?? 0],
-        ['Incremental Cache Hits', d.cachedHits ?? 0]
-      ].map(([k, v]) => '<tr><td style="color:var(--text-secondary);">' + esc(k) + '</td><td class="text-right mono" style="font-weight:600;">' + esc(v) + '</td></tr>').join('');
-
-      document.getElementById('probe-body').innerHTML = (d.rootLocationsProbe || []).map(loc => {
-        const cls = loc.state === 'Successfully Scanned' ? 'ok' : (loc.state === 'Inaccessible' ? 'err' : 'warn');
-        return '<tr><td class="mono" style="font-weight:600;">' + esc(loc.path) + '</td><td class="' + cls + '" style="font-weight:600;">' + esc(loc.state) + '</td><td class="mono" style="color:var(--text-secondary);">' + esc(loc.note) + '</td></tr>';
-      }).join('');
-
       renderAnalyzer();
       renderDuplicates();
       renderRecommendations();
@@ -2265,14 +2198,50 @@ HTML_PAGE = r"""<!doctype html>
       }
     }
 
+    let hasShownScanAlert = false;
+    let notifTimer = null;
+
+    function dismissMacNotif() {
+      const el = document.getElementById('mac-notif');
+      if (el) el.classList.remove('show');
+      clearTimeout(notifTimer);
+    }
+
+    function showOneTimeScanAlert(data) {
+      if (hasShownScanAlert || !data) return;
+      hasShownScanAlert = true;
+      const secs = (data.durationMs / 1000).toFixed(1);
+      document.getElementById('mac-notif-title').textContent = 'Disk Scan Complete (' + secs + 's)';
+      document.getElementById('mac-notif-msg').textContent =
+        data.indexedFilesCount.toLocaleString() + ' files · ' +
+        data.indexedDirsCount.toLocaleString() + ' folders · ' +
+        data.cachedHits + ' cache hits · ' +
+        data.skippedCount + ' skipped';
+      document.getElementById('mac-notif-sub').textContent =
+        'Press ⌘K for Command Palette · ⌘/ Shortcuts · Safe macOS Trash';
+      const el = document.getElementById('mac-notif');
+      el.classList.add('show');
+      clearTimeout(notifTimer);
+      notifTimer = setTimeout(dismissMacNotif, 7500);
+    }
+
+    const macNotifEl = document.getElementById('mac-notif');
+    document.getElementById('btn-close-notif').addEventListener('click', dismissMacNotif);
+    macNotifEl.addEventListener('mouseenter', () => clearTimeout(notifTimer));
+    macNotifEl.addEventListener('mouseleave', () => {
+      if (macNotifEl.classList.contains('show')) {
+        notifTimer = setTimeout(dismissMacNotif, 3200);
+      }
+    });
+
     async function runScan(silentToast) {
       const btn1 = document.getElementById('btn-run-scan');
-      const btn2 = document.getElementById('btn-engine-scan');
-      btn1.disabled = btn2.disabled = true;
-      const rootPath = document.getElementById('opt-root').value;
-      const workers = Number(document.getElementById('opt-workers').value);
-      const incremental = document.getElementById('opt-cache').checked;
-      document.getElementById('status-text').textContent = 'Scanning ' + rootPath + ' via Python os.scandir() + recursive folder rollup + SQLite WAL...';
+      const btnLabel = btn1.querySelector('span');
+      btn1.disabled = true;
+      if (btnLabel) btnLabel.textContent = 'Scanning…';
+      const rootPath = document.getElementById('top-scope-select').value;
+      const workers = 6;
+      const incremental = true;
       try {
         const res = await fetch('/api/scan', {
           method: 'POST',
@@ -2282,68 +2251,21 @@ HTML_PAGE = r"""<!doctype html>
         scanData = await res.json();
         if (!res.ok) throw new Error(scanData.error || 'Scan failed');
         currentDir = scanData.rootPath || '/';
-        document.getElementById('status-text').textContent =
-          'Scan Complete in ' + scanData.durationMs + ' ms · ' + scanData.indexedFilesCount.toLocaleString() + ' files · ' + scanData.indexedDirsCount.toLocaleString() + ' dirs · ' + scanData.cachedHits + ' cache hits · ' + scanData.skippedCount + ' skipped';
         renderAll();
-        if (!silentToast) showToast('Disk analysis complete (' + scanData.durationMs + ' ms)');
+        if (!hasShownScanAlert) {
+          showOneTimeScanAlert(scanData);
+        } else if (!silentToast) {
+          showToast('Disk scan updated (' + (scanData.durationMs / 1000).toFixed(1) + 's)');
+        }
       } catch (err) {
-        document.getElementById('status-text').textContent = 'Scan error: ' + err.message;
         showToast('Scan error: ' + err.message);
       } finally {
-        btn1.disabled = btn2.disabled = false;
+        btn1.disabled = false;
+        if (btnLabel) btnLabel.textContent = 'Scan Disk';
       }
     }
 
-    async function runBenchmark() {
-      const btn = document.getElementById('btn-benchmark');
-      btn.disabled = true;
-      document.getElementById('bench-body').innerHTML = '<tr><td colspan="3" class="caption">Running Cold vs Incremental SQLite WAL benchmark...</td></tr>';
-      try {
-        const res = await fetch('/api/benchmark', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            rootPath: document.getElementById('opt-root').value,
-            workers: Number(document.getElementById('opt-workers').value)
-          })
-        });
-        const b = await res.json();
-        document.getElementById('bench-body').innerHTML = (b.runs || []).map(r =>
-          '<tr><td>' + esc(r.label) + '</td><td class="text-right mono">' + r.durationMs + ' ms</td><td class="text-right mono ok">' + r.cachedHits + '</td></tr>'
-        ).join('');
-        showToast('Benchmark finished');
-      } finally {
-        btn.disabled = false;
-      }
-    }
-
-    async function loadSources() {
-      const res = await fetch('/api/sources');
-      const data = await res.json();
-      sourceFiles = data.files || [];
-      document.getElementById('nav-file-count').textContent = sourceFiles.length;
-      const listEl = document.getElementById('code-file-list');
-      listEl.innerHTML = sourceFiles.map((f, idx) =>
-        '<button type="button" class="' + (idx === 0 ? 'active' : '') + '" data-idx="' + idx + '">' +
-          '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(f.path) + '</span>' +
-          '<span style="font-size:10.5px;color:var(--text-tertiary);">' + esc(f.language) + ' · ' + f.lines + ' lines</span>' +
-        '</button>'
-      ).join('');
-      if (sourceFiles[0]) document.getElementById('code-viewer').textContent = sourceFiles[0].content;
-      listEl.querySelectorAll('button').forEach(btn => {
-        btn.addEventListener('click', () => {
-          listEl.querySelectorAll('button').forEach(b => b.classList.remove('active'));
-          btn.classList.add('active');
-          document.getElementById('code-viewer').textContent = sourceFiles[Number(btn.dataset.idx)].content;
-        });
-      });
-    }
-
-    // Keep Dashboard scope dropdown and Root Engine scope dropdown synced
-    const topScope = document.getElementById('top-scope-select');
-    const engScope = document.getElementById('opt-root');
-    topScope.addEventListener('change', () => { engScope.value = topScope.value; runScan(false); });
-    engScope.addEventListener('change', () => { topScope.value = engScope.value; });
+    document.getElementById('top-scope-select').addEventListener('change', () => runScan(false));
 
     document.getElementById('btn-quick-cleanup').addEventListener('click', () => switchView('cleanup', 'Smart Cleanup'));
     document.getElementById('btn-clear-cat-filter').addEventListener('click', () => { activeCategoryFilter = null; renderAnalyzer(); });
@@ -2374,8 +2296,7 @@ HTML_PAGE = r"""<!doctype html>
     function renderPalette(q) {
       const lower = q.toLowerCase();
       const items = [
-        { label: 'Run Python + SQLite Root Scan', hint: '⌘⇧R', run: () => { closeModals(); runScan(false); } },
-        { label: 'Run Cold vs Incremental Benchmark', hint: '⌘B', run: () => { closeModals(); switchView('root-engine', 'Root Engine'); runBenchmark(); } },
+        { label: 'Scan Disk', hint: '⌘⇧R', run: () => { closeModals(); runScan(false); } },
         ...NAV_ORDER.map(([id, title], idx) => ({
           label: 'Go to ' + title,
           hint: '⌘' + (idx + 1),
@@ -2433,11 +2354,7 @@ HTML_PAGE = r"""<!doctype html>
       } else if (mod && e.shiftKey && e.key.toLowerCase() === 'r') {
         e.preventDefault();
         runScan(false);
-      } else if (mod && e.key.toLowerCase() === 'b') {
-        e.preventDefault();
-        switchView('root-engine', 'Root Engine');
-        runBenchmark();
-      } else if (mod && ['1','2','3','4','5','6','7'].includes(e.key)) {
+      } else if (mod && ['1','2','3','4','5'].includes(e.key)) {
         e.preventDefault();
         const pair = NAV_ORDER[Number(e.key) - 1];
         if (pair) switchView(pair[0], pair[1]);
@@ -2469,8 +2386,6 @@ HTML_PAGE = r"""<!doctype html>
     });
 
     document.getElementById('btn-run-scan').addEventListener('click', () => runScan(false));
-    document.getElementById('btn-engine-scan').addEventListener('click', () => runScan(false));
-    document.getElementById('btn-benchmark').addEventListener('click', runBenchmark);
     document.getElementById('an-search').addEventListener('input', renderAnalyzer);
     document.getElementById('btn-up-dir').addEventListener('click', () => {
       activeCategoryFilter = null;
@@ -2482,7 +2397,6 @@ HTML_PAGE = r"""<!doctype html>
       renderAnalyzer();
     });
 
-    loadSources();
     runScan(true);
   </script>
 </body>
